@@ -28,6 +28,8 @@ from waypoint.providers.cached import HOUR, CachedRouting, CachedWeather
 
 FRAME_HOURS = 48
 MI_PER_DEG_LAT = 69.055
+# Heatmap cell heights in degrees of latitude; a trip takes the smallest that fits its grid budget.
+CELL_LADDER = (0.05, 0.06, 0.075, 0.09, 0.1, 0.12, 0.15, 0.18, 0.2, 0.25, 0.3, 0.36, 0.4, 0.5, 0.6, 0.75, 0.9, 1.0, 1.2, 1.5, 1.8, 2.0, 2.5, 3.0, 3.6, 4.0, 5.0)
 
 
 @dataclass(frozen=True)
@@ -136,7 +138,7 @@ def plan_trip(trip: Trip, routing: CachedRouting, weather: CachedWeather) -> Tri
 
 @dataclass(frozen=True)
 class Grid:
-    """A regular grid over the trip area. Row 0 is the north edge; cells are square in miles."""
+    """A regular grid over the trip area. Row 0 is the north edge; cells are about square in miles."""
 
     west: float
     north: float
@@ -148,8 +150,10 @@ class Grid:
     band: list[float]  # 1 within the corridor, 0 well outside it: where particles may live
 
     def centers(self) -> list[LonLat]:
+        # From lattice indexes, so the same cell gives the same centre (and cache key) on every trip.
+        i0, j0 = round(self.west / self.cell_lon), round(self.north / self.cell_lat)
         return [
-            (self.west + (c + 0.5) * self.cell_lon, self.north - (r + 0.5) * self.cell_lat)
+            (round((i0 + c + 0.5) * self.cell_lon, 6), round((j0 - r - 0.5) * self.cell_lat, 6))
             for r in range(self.rows)
             for c in range(self.cols)
         ]
@@ -189,11 +193,19 @@ def build_grid(routes: list[Route], max_cols: int, max_rows: int) -> Grid:
     # Pad the trip's box so the weather around the corridor shows too.
     pad = 0.35 * max(width_mi, height_mi, 1.0)
     width_mi, height_mi = width_mi + 2 * pad, height_mi + 2 * pad
-    cell = max(width_mi / max_cols, height_mi / max_rows)
-    cols, rows = max(2, math.ceil(width_mi / cell)), max(2, math.ceil(height_mi / cell))
-    cx, cy = (west + east) / 2, (south + north) / 2
-    cell_lon, cell_lat = cell / mi_per_deg_lon, cell / MI_PER_DEG_LAT
-    g_west, g_north = cx - cols * cell_lon / 2, cy + rows * cell_lat / 2
+    # Cells sit on one global lattice (a few fixed sizes, aligned to multiples of themselves), so
+    # trips through the same area ask for the same cell centres and share their cached forecasts.
+    pad_lon, pad_lat = pad / mi_per_deg_lon, pad / MI_PER_DEG_LAT
+    x0, x1, y0, y1 = west - pad_lon, east + pad_lon, south - pad_lat, north + pad_lat
+    need = max(width_mi / (max_cols - 1), height_mi / (max_rows - 1)) / MI_PER_DEG_LAT
+    for cell_lat in [c for c in CELL_LADDER if c >= need] or [CELL_LADDER[-1]]:
+        quarter = cell_lat / 4  # longitude cells come in quarter steps of the latitude cell: nearly square
+        cell_lon = round(max(1, round(cell_lat * MI_PER_DEG_LAT / mi_per_deg_lon / quarter)) * quarter, 9)
+        i0, j0 = math.floor(x0 / cell_lon), math.ceil(y1 / cell_lat)
+        cols, rows = max(2, math.ceil(x1 / cell_lon) - i0), max(2, j0 - math.floor(y0 / cell_lat))
+        if cols <= max_cols and rows <= max_rows:
+            break
+    g_west, g_north = i0 * cell_lon, j0 * cell_lat
 
     # Corridor distances scale with the trip, so a long trip gets a proportionally wide corridor.
     longest = max(r.miles for r in routes)

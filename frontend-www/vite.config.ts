@@ -20,6 +20,9 @@ export default defineConfig(({ command, mode }) => {
   return {
     plugins,
     build,
+    // Pre-bundle every runtime dependency up front, so the dev server never stops to
+    // re-optimize (and reload the page) the first time a module reaches one.
+    optimizeDeps: { include: ['maplibre-gl', 'react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime'] },
     server: {
       host: '127.0.0.1',
       port: Number(required(env, 'PORT')),

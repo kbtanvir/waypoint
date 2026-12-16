@@ -1,9 +1,9 @@
 """OpenRouteService: geocoding and up to three heavy-goods-vehicle routes.
 
 The alternatives API only takes trips up to 100 km, so longer trips build their own:
-the direct route, plus one forced through a via-point to each side of the midpoint.
-A variant that mostly repeats a route already kept is retried further out, then dropped,
-so a trip can honestly come back with two routes (or one)."""
+the direct route, plus one forced through a via-point to each side of the midpoint: the
+fastest of three offsets that does not mostly repeat a route already kept. A side with no
+such variant is dropped, so a trip can honestly come back with two routes (or one)."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ METERS_PER_MILE = 1609.344
 TIMEOUT = httpx.Timeout(30.0)
 
 ALTERNATIVES_MAX_MI = 58  # the alternatives API refuses trips over 100 km (62 mi) as the crow flies
-VIA_OFFSETS = (0.18, 0.30, 0.10)  # share of the straight distance: first try, then further out, then closer in
+VIA_OFFSETS = (0.10, 0.18, 0.30)  # share of the straight distance; each side tries all three
 MAX_SHARED = 0.8  # a variant sharing more of its length than this with a kept route is not distinct
 MAX_SLOWER = 1.6  # nor is one taking more than this many times the direct route's time
 NEAR_MI = 0.25  # how close two routes run to count as the same road
@@ -125,27 +125,32 @@ class OrsRouting:
         kept = [direct]
         names = ["Direct"]
         for side in (1, -1):
+            # Every offset on this side, then the fastest that is not a repeat of a kept route.
+            # A via-point in a grid of farm roads makes a slow box; one near a highway does not.
+            best: Raw | None = None
             for frac in VIA_OFFSETS:
                 try:
-                    variant = self._variant(a, b, _via(a, b, side, frac))
+                    variant = self._directions([a, _via(a, b, side, frac), b])[0]
                 except Unroutable:
                     continue
                 if variant.summary["duration"] > MAX_SLOWER * direct.summary["duration"]:
                     continue
+                if best is not None and variant.summary["duration"] >= best.summary["duration"]:
+                    continue
                 if all(shared(variant.geometry, k.geometry) <= MAX_SHARED for k in kept):
-                    kept.append(variant)
-                    names.append(_side_name(a, b, side))
-                    break
+                    best = variant
+            if best is not None:
+                kept.append(self._despur(a, b, best))  # only the one kept: spurs cost a call each
+                names.append(_side_name(a, b, side))
         base = _road_miles(direct.steps)
         vias = [_main_road(direct.steps)] + [_distinct_road(r.steps, base) for r in kept[1:]]
         order = sorted(range(len(kept)), key=lambda i: kept[i].summary["duration"])  # fastest first
         return _build([kept[i] for i in order], [names[i] for i in order], [vias[i] for i in order])
 
 
-    def _variant(self, a: LonLat, b: LonLat, via: LonLat) -> Raw:
-        """A route forced through via. If the via-point snapped onto a side road, the route drives
-        out to it and back: route again through the point where that spur leaves the road."""
-        r = self._directions([a, via, b])[0]
+    def _despur(self, a: LonLat, b: LonLat, r: Raw) -> Raw:
+        """If the via-point snapped onto a side road, the route drives out to it and back:
+        route again through the point where that spur leaves the road."""
         if len(r.way_points) == 3:
             i, j = _spur(r.geometry, r.way_points[1])
             if haversine_mi(r.geometry[i], r.geometry[r.way_points[1]]) > SPUR_MI:

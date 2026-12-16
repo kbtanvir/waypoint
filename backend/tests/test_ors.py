@@ -66,12 +66,12 @@ def test_long_trips_build_three_routes_from_via_points():
     assert [x.name for x in routes] == ["Direct", "Northern", "Southern"]  # fastest first
     assert [x.via for x in routes] == ["I-94", "US-12", "I-80"]
     assert [x.duration_min for x in routes] == [322, 340, 360]
-    assert r.requests == 3
+    assert r.requests == 1 + 2 * len(ors.VIA_OFFSETS)  # every offset on each side
     assert all(path == ors.DIRECTIONS_PATH for path, _ in bodies)
     assert all("alternative_routes" not in b and b["radiuses"] == [-1] * len(b["coordinates"]) for _, b in bodies)
 
 
-def test_a_variant_that_repeats_a_kept_route_is_retried_then_dropped():
+def test_a_side_whose_variants_all_repeat_a_kept_route_is_dropped():
     tries = []
 
     def handler(req):
@@ -81,7 +81,7 @@ def test_a_variant_that_repeats_a_kept_route_is_retried_then_dropped():
         if c[1][1] > (c[0][1] + c[2][1]) / 2:
             return httpx.Response(200, json={"features": [feature(c, 340)]})
         tries.append(c[1])
-        if len(tries) == 1:  # the first southern via-point lands somewhere with no road
+        if len(tries) == 1:  # one southern via-point lands somewhere with no road
             return httpx.Response(404, json={"error": {"code": 2010, "message": "Could not find routable point"}})
         return httpx.Response(200, json={"features": [feature([c[0], c[2]], 330)]})  # the same road as direct
 
@@ -89,7 +89,7 @@ def test_a_variant_that_repeats_a_kept_route_is_retried_then_dropped():
     routes = r.routes(Place("Chicago", CHICAGO), Place("Detroit", DETROIT))
     assert [x.name for x in routes] == ["Direct", "Northern"]  # an honest two
     assert len(tries) == len(ors.VIA_OFFSETS)
-    assert r.requests == 1 + 1 + len(ors.VIA_OFFSETS)
+    assert r.requests == 1 + 2 * len(ors.VIA_OFFSETS)
 
 
 def test_other_errors_are_not_retried():
@@ -154,7 +154,7 @@ def test_a_spur_out_to_the_via_point_is_routed_around():
         return httpx.Response(404, json={"error": {"code": 2010}})
 
     routes = router(handler).routes(Place("Chicago", CHICAGO), Place("Detroit", DETROIT))
-    assert asked[2][1] == junction  # the second try goes through where the spur leaves the road
+    assert asked[1 + len(ors.VIA_OFFSETS)][1] == junction  # after the northern offsets: through where the spur leaves the road
     assert [r.duration_min for r in routes][:2] == [322, 335]
     assert ors._spur([CHICAGO, junction, dead_end, junction, DETROIT], 2) == (1, 3)
     assert ors._spur([CHICAGO, junction, DETROIT], 1) == (1, 1)
@@ -166,3 +166,19 @@ def test_a_spur_is_found_when_the_way_back_has_other_points():
     line = [CHICAGO, (-85.6, 42.1)] + out + back + [(-85.0, 42.1), DETROIT]
     i, j = ors._spur(line, 2 + 30)
     assert line[i][1] < 42.13 and line[j][1] < 42.13  # both ends back at the junction, give or take a point
+
+
+def test_each_side_keeps_its_fastest_distinct_variant():
+    def handler(req):
+        c = [tuple(p) for p in json.loads(req.content)["coordinates"]]
+        if len(c) == 2:
+            return httpx.Response(200, json={"features": [feature(c, 322)]})
+        mid_lat = (c[0][1] + c[2][1]) / 2
+        off = abs(c[1][1] - mid_lat)
+        if off < 0.45:  # the nearest offset runs straight back onto the direct road
+            return httpx.Response(200, json={"features": [feature([c[0], c[2]], 323)]})
+        minutes = {True: 340, False: 395}[off < 0.8]  # the middle offset meets a highway, the far one a farm grid
+        return httpx.Response(200, json={"features": [feature(c, minutes)]})
+
+    routes = router(handler).routes(Place("Chicago", CHICAGO), Place("Detroit", DETROIT))
+    assert [(x.name, x.duration_min) for x in routes] == [("Direct", 322), ("Northern", 340), ("Southern", 340)]

@@ -23,6 +23,9 @@ const bottomOf = (stage: DOMRect, sel: string) => {
 };
 
 /** The part of the map no panel covers, as fitBounds padding. */
+/** Waits before each retry of a failed heatmap request: soon at first, then backing off. */
+const FRAMES_RETRY_MS = [3000, 6000, 12000, 30000, 60000];
+
 function freePadding(phone: boolean, drawer: boolean, numbersOpen: boolean): Padding {
   const stage = document.querySelector('.stage')!.getBoundingClientRect();
   if (!phone) {
@@ -66,6 +69,9 @@ export function App() {
   const [playing, setPlaying] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The heatmap is extra: when its request fails, the routes stay up and it quietly retries.
+  const [framesTry, setFramesTry] = useState(0);
+  const [weatherDown, setWeatherDown] = useState(false);
   const [busy, setBusy] = useState(true);
 
   const mapEl = useRef<HTMLDivElement>(null), particlesEl = useRef<HTMLCanvasElement>(null), pillEl = useRef<HTMLDivElement>(null);
@@ -133,7 +139,9 @@ export function App() {
     if (key === framesKey.current) return;
     framesKey.current = key;
     const ac = new AbortController(), t0 = performance.now();
+    let retry = 0;
     fetchFrames(input, ac.signal).then((res) => {
+      setWeatherDown(false);
       const w = new WeatherField(res, input.loadLb);
       const f0 = performance.now();
       w.image(layer, hourStore.get());
@@ -141,11 +149,16 @@ export function App() {
       setWeather((old) => { old?.dispose(); return w; });
       requestAnimationFrame(() => (perf.framesMs = Math.round(performance.now() - t0)));
       w.warm(layer);
-    }, (e) => { if (!ac.signal.aborted) { framesKey.current = ''; setError(describe(e)); } });
-    return () => ac.abort();
+    }, () => {
+      if (ac.signal.aborted) return;
+      framesKey.current = '';
+      setWeatherDown(true);
+      retry = window.setTimeout(() => setFramesTry((n) => n + 1), FRAMES_RETRY_MS[Math.min(framesTry, FRAMES_RETRY_MS.length - 1)]);
+    });
+    return () => { ac.abort(); clearTimeout(retry); };
     // The frames depend on places and the departure hour only; load and spacing never refetch them.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plan?.trip.frameStart, input?.origin, input?.destination]);
+  }, [plan?.trip.frameStart, input?.origin, input?.destination, framesTry]);
 
   // ---- push state into the map ----
   useEffect(() => { weather?.setLoad(input?.loadLb ?? 0); }, [weather, input?.loadLb]);
@@ -257,6 +270,7 @@ export function App() {
         )}
         {error && <div className="panel banner error" role="alert">{error}</div>}
         {!error && busy && !plan && <div className="panel banner" role="status">Planning routes…</div>}
+        {!error && plan && weatherDown && <div className="panel banner quiet" role="status" data-testid="weather-note">Weather map unavailable, retrying</div>}
       </main>
       <footer className="foot">
         WAYPOINT ·{' '}

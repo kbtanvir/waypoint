@@ -14,7 +14,7 @@ class DictCache(dict):
     def get_many(self, keys):
         return {k: self[k] for k in keys if k in self}
 
-    def set_many(self, data):
+    def set_many(self, data, timeout=None):
         self.update(data)
 
 

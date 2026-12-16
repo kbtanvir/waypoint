@@ -209,6 +209,20 @@ test('a trip with only two distinct routes says so', async ({ page }) => {
   await expect(page.locator('.tag')).toHaveCount(1);
 });
 
+test('when the weather map fails, the routes still show and it quietly retries', async ({ page }) => {
+  let down = true; // the weather service stays down until the note has shown
+  await page.route('**/api/trips/frames', async (route) => {
+    if (down) return route.fulfill({ status: 502, json: { detail: 'weather service returned 429 after 4 tries' } });
+    return route.continue();
+  });
+  await page.goto('/'); // not boot(): it waits for the heatmap, which is the thing that fails here
+  await expect(page.getByTestId('route-name')).toHaveText('Direct');
+  await expect(page.getByTestId('weather-note')).toHaveText('Weather map unavailable, retrying');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  down = false;
+  await expect(page.getByTestId('weather-note')).toHaveCount(0, { timeout: 10_000 }); // the retry lands
+});
+
 test('three routes need no such note', async ({ page }) => {
   await boot(page);
   await expect(page.getByTestId('fewer-routes')).toHaveCount(0);

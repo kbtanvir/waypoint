@@ -50,11 +50,12 @@ required, and a missing one stops startup with its name. Nothing falls back to a
 
 1. **Three routes.** Heavy-goods-vehicle routes from the routing API: geometry, distance,
    duration and legs. The API's own alternatives stop at 100 km, so longer trips build them:
-   the direct route, then one forced through a via-point to each side of the midpoint (18% of
-   the straight distance; further out if it only repeats a road already kept, closer in if
-   there is no road there). A variant that shares over 80% of its length with another, or
-   takes over 1.6× the direct time, is dropped, and the card then says "Only two distinct
-   routes found for this trip". Routes are named Direct, Northern/Southern (or
+   the direct route, then one forced through a via-point to each side of the midpoint. Each
+   side tries three offsets (10%, 18% and 30% of the straight distance) and keeps the fastest
+   that shares under 80% of its length with a kept route and takes under 1.6× the direct
+   time, so a via-point lost in farm roads loses to one near a highway. A side with no such
+   variant is dropped, and the card then says "Only two distinct routes found for this trip".
+   About 9 routing calls a trip, cached by its places. Routes are named Direct, Northern/Southern (or
    Western/Eastern), each with the highway it uses beyond the direct route.
 2. **Checkpoints.** It puts one every 10, 25 or 50 miles along each route. The ETA at a
    checkpoint adds up the routing API's leg durations up to that mile.
@@ -201,10 +202,10 @@ playwright/     browser tests against the running app
 
 | Command | What | Needs |
 |---|---|---|
-| `pnpm test` | pytest (78): rules, the recommendation, geometry, time zones, the demo scenario, the live router's route building against a stand-in service. Then a TypeScript typecheck and vitest (55): the same rule vectors, field sampling, ramps, zoned clock times | nothing running |
+| `pnpm test` | pytest (85): rules, the recommendation, geometry, time zones, the demo scenario, the live router's route building and the weather service's retries and shared cache, against stand-in services. Then a TypeScript typecheck and vitest (55): the same rule vectors, field sampling, ramps, zoned clock times | nothing running |
 | `pnpm test:api` | vitest (25): the HTTP API (shapes, validation, the demo story, time zones, frames) | `pnpm dev` |
 | `pnpm test:live` | pytest against the real services, opt-in and never in CI: Chicago → Detroit and Dallas → Denver each give three routes (or an honest two), 25-mile checkpoints, Open-Meteo weather, a recommendation and 49 heatmap frames. It prints the routing calls spent (5 a trip) and the quota left | `ORS_API_KEY` in `backend/.env` |
-| `pnpm test:e2e` | Playwright (23) on desktop and a Pixel 7 viewport, with the browser set to Tokyo time: the boot recommendation with local arrival time, live vs demo notes, a load flip, no safe route, deep links, the phone bottom sheet, its one-line peek and the inspector taking its place, map labels, tags and the truck never overlapping (three views, both viewports), the note for a trip with only two routes, the inspector docked in the drawer at two desktop sizes, 48 slider hours with zero requests, and a performance check | `pnpm dev` |
+| `pnpm test:e2e` | Playwright (24) on desktop and a Pixel 7 viewport, with the browser set to Tokyo time: the boot recommendation with local arrival time, live vs demo notes, a load flip, no safe route, deep links, the phone bottom sheet, its one-line peek and the inspector taking its place, map labels, tags and the truck never overlapping (three views, both viewports), the note for a trip with only two routes, the routes staying up while a failed weather map quietly retries, the inspector docked in the drawer at two desktop sizes, 48 slider hours with zero requests, and a performance check | `pnpm dev` |
 
 `TEST_GPU=1 pnpm test:e2e` runs the browser on the machine's GPU. The default is SwiftShader,
 which works anywhere but renders the map slowly.
@@ -230,6 +231,14 @@ The performance test fails if a warm slider move takes 2 ms or more (median).
 - **Weather is a point value per checkpoint**, at the forecast hour nearest the ETA. It is not
   a worst case over the stretch to the next checkpoint.
 - **Live wind is the 10 m sustained speed** from Open-Meteo. Gusts are not used.
+- **Busy weather service.** Open-Meteo answers 429 when many visitors arrive at once. Each
+  request retries up to three times, waiting as long as its Retry-After asks (up to 10 s) or
+  backing off 1, 2, 4 s. Forecasts are cached by (cell, hour) for an hour, heatmap cells sit
+  on one global lattice so trips through the same area share them, and visitors arriving
+  together fetch a corridor once. The container runs one process with four threads so they
+  all share that cache. If the heatmap still fails, the routes and recommendation stay up
+  with a quiet "Weather map unavailable, retrying" while the page tries again; checkpoint
+  weather is still required for a plan.
 - **The live heatmap grid is coarser** (20 × 12 cells) to stay within Open-Meteo's free
   request budget. The demo grid is 48 × 30.
 - **The demo scenario is fixed**: origin and destination only change the labels. Its routes

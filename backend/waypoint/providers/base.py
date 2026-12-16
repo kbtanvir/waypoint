@@ -51,6 +51,8 @@ class WeatherProvider(Protocol):
     cache_namespace: str
     # Largest heatmap grid this source can serve in one trip (cols, rows).
     max_grid: tuple[int, int]
+    # How long a forecast stays good, in seconds: cached point-hours live this long.
+    cache_ttl: int
 
     def hourly(self, points: list[LonLat], start: datetime, hours: int) -> list[list[HourWeather]]:
         """For each point, `hours` consecutive hourly values starting at `start` (UTC, on the hour)."""

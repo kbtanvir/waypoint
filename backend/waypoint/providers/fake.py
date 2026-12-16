@@ -184,6 +184,7 @@ def _wind_from_deg(x: float, y: float, t: float) -> float:
 class FakeWeather:
     name = "fake"
     max_grid = (48, 30)
+    cache_ttl = 24 * 60 * 60  # the scenario only changes with its epoch, which is in the namespace
 
     def __init__(self, now: datetime):
         self.epoch = scenario_epoch(now)

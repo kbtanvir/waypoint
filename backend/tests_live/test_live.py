@@ -21,9 +21,6 @@ class DictCache(dict):
     def set_many(self, data, timeout=None):
         self.update(data)
 
-    def set(self, key, value, timeout=None):
-        self[key] = value
-
 
 @pytest.mark.parametrize("origin, destination", [("Chicago, IL", "Detroit, MI"), ("Dallas, TX", "Denver, CO")])
 def test_live_trip(origin, destination):

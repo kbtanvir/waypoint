@@ -1,13 +1,15 @@
 """Caching in front of the providers.
 
-Forecasts are cached by (point, hour), so changing only the load never refetches weather,
-and a departure change only fetches the hours it has not seen. Geocodes and routes are
+Forecasts are cached by (point, hour) for the forecast's lifetime, so changing only the load
+never refetches weather, a departure change only fetches the hours it has not seen, and the
+next visitor to the same corridor (whose heatmap cells sit on the same lattice) fetches nothing. Geocodes and routes are
 cached by their inputs.
 """
 
 from __future__ import annotations
 
 import hashlib
+import threading
 from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Any, Protocol
@@ -17,12 +19,13 @@ from waypoint.engine.model import LonLat, Route
 from .base import HourWeather, Place, RoutingProvider, WeatherProvider
 
 HOUR = timedelta(hours=1)
+_FETCH_LOCK = threading.Lock()
 
 
 class Cache(Protocol):
     def get_many(self, keys: list[str]) -> dict[str, Any]: ...
 
-    def set_many(self, data: dict[str, Any]) -> Any: ...
+    def set_many(self, data: dict[str, Any], timeout: int | None = ...) -> Any: ...
 
 
 def _pt(p: LonLat) -> str:
@@ -44,14 +47,20 @@ class CachedWeather:
         return [HourWeather(*v) for v in self._lookup(keys, requests)]
 
     def _lookup(self, keys: list[str], requests: list[tuple[LonLat, datetime]]) -> list[tuple]:
-        found: dict[str, Any] = dict(self.cache.get_many(list(dict.fromkeys(keys))))
-        missing: dict[str, tuple[LonLat, datetime]] = {}
-        for key, (p, t) in zip(keys, requests):
-            if key not in found:
-                missing[key] = (p, t)
-        if missing:
-            self.fetched += len(missing)
-            found.update(self._fetch(list(missing.values())))
+        unique = list(dict.fromkeys(keys))
+        found: dict[str, Any] = dict(self.cache.get_many(unique))
+        if len(found) < len(unique):
+            # One fetch at a time: visitors arriving together for the same corridor wait for the
+            # first one, then find its forecasts cached, instead of each spending the quota.
+            with _FETCH_LOCK:
+                found.update(self.cache.get_many([k for k in unique if k not in found]))
+                missing: dict[str, tuple[LonLat, datetime]] = {}
+                for key, (p, t) in zip(keys, requests):
+                    if key not in found:
+                        missing[key] = (p, t)
+                if missing:
+                    self.fetched += len(missing)
+                    found.update(self._fetch(list(missing.values())))
         return [found[k] for k in keys]
 
     def _fetch(self, requests: list[tuple[LonLat, datetime]]) -> dict[str, tuple]:
@@ -67,7 +76,7 @@ class CachedWeather:
         for p, values in zip(points, series):
             for h, w in enumerate(values):
                 fresh[self._key(p, start + h * HOUR)] = (w.wind, w.rain, w.snow, w.wind_from_deg)
-        self.cache.set_many(fresh)
+        self.cache.set_many(fresh, timeout=self.provider.cache_ttl)
         return fresh
 
     def series(self, points: list[LonLat], start: datetime, hours: int) -> list[list[tuple]]:

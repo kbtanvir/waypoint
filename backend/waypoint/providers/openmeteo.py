@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import time
 from datetime import datetime, timedelta
+from typing import Callable
 
 import httpx
 
@@ -14,6 +16,9 @@ URL = "https://api.open-meteo.com/v1/forecast"
 BATCH = 100  # points per request
 TIMEOUT = httpx.Timeout(30.0)
 MM_PER_INCH = 25.4
+RETRIES = 3  # after the first try, on 429 and 5xx
+BACKOFF_S = 1.0  # first wait when the service names none; doubles each time
+MAX_WAIT_S = 10.0  # a longer Retry-After gives up at once rather than hold the request open
 
 
 class OpenMeteoWeather:
@@ -21,9 +26,12 @@ class OpenMeteoWeather:
     cache_namespace = "open-meteo"
     # Every grid cell is a forecast location; keep the heatmap within the free tier's budget.
     max_grid = (20, 12)
+    cache_ttl = 60 * 60  # the models behind it update hourly
 
-    def __init__(self):
+    def __init__(self, sleep: Callable[[float], None] = time.sleep):
         self._client = httpx.Client(timeout=TIMEOUT)
+        self._sleep = sleep
+        self.requests = 0  # calls made, retries included
 
     def hourly(self, points: list[LonLat], start: datetime, hours: int) -> list[list[HourWeather]]:
         out: list[list[HourWeather]] = []
@@ -43,17 +51,35 @@ class OpenMeteoWeather:
             "start_hour": start.strftime("%Y-%m-%dT%H:%M"),
             "end_hour": end.strftime("%Y-%m-%dT%H:%M"),
         }
-        try:
-            r = self._client.get(URL, params=params)
-        except httpx.HTTPError as e:
-            raise ProviderError(f"weather service unreachable: {e.__class__.__name__}") from e
-        if r.status_code != 200:
-            raise ProviderError(f"weather service returned {r.status_code}")
-        data = r.json()
+        data = self._get(params).json()
         locations = data if isinstance(data, list) else [data]
         if len(locations) != len(points):
             raise ProviderError("weather service returned the wrong number of locations")
         return [self._series(loc["hourly"], hours) for loc in locations]
+
+    def _get(self, params: dict) -> httpx.Response:
+        """GET with retries: on 429 or 5xx, wait as long as Retry-After says (or back off), then try again."""
+        wait = BACKOFF_S
+        for attempt in range(RETRIES + 1):
+            self.requests += 1
+            try:
+                r = self._client.get(URL, params=params)
+            except httpx.HTTPError as e:
+                if attempt == RETRIES:
+                    raise ProviderError(f"weather service unreachable: {e.__class__.__name__}") from e
+                r = None
+            if r is not None and r.status_code == 200:
+                return r
+            if r is not None and r.status_code != 429 and r.status_code < 500:
+                raise ProviderError(f"weather service returned {r.status_code}")
+            asked = _retry_after(r) if r is not None else None
+            if asked is not None and asked > MAX_WAIT_S:
+                raise ProviderError(f"weather service is busy; it asks to wait {asked:.0f} s")
+            if attempt == RETRIES:
+                break
+            self._sleep(asked if asked is not None else wait)
+            wait *= 2
+        raise ProviderError(f"weather service returned {r.status_code if r is not None else 'no answer'} after {RETRIES + 1} tries")
 
     @staticmethod
     def _series(h: dict, hours: int) -> list[HourWeather]:
@@ -77,3 +103,12 @@ class OpenMeteoWeather:
             )
             for i in range(hours)
         ]
+
+
+def _retry_after(r: httpx.Response) -> float | None:
+    """Retry-After in seconds, when the service sends it as a number."""
+    v = r.headers.get("retry-after", "").strip()
+    try:
+        return max(0.0, float(v))
+    except ValueError:
+        return None
