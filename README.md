@@ -56,7 +56,13 @@ required, and a missing one stops startup with its name. Nothing falls back to a
    level holds until the next checkpoint.
 5. **Recommendation.** It excludes any route with a No Travel mile. It ranks the rest by the
    preference order below and says in one line why the winner won.
-6. **Heatmap.** It shows wind, rain, snow or risk on a grid over the corridor for 0–48 h
+6. **Local times.** Every clock time is in the zone of the place it describes, and names
+   it: leaving Chicago at 08:00 CT, the Direct route arrives in Detroit at 13:28 ET. The
+   departure is in the origin's zone, the arrival in the destination's, and each checkpoint's
+   ETA in its own zone. The slider shows the origin's zone. The server looks up each point's
+   zone offline ([tzfpy](https://github.com/ringsaturn/tzfpy)); the browser's own zone is
+   never used.
+7. **Heatmap.** It shows wind, rain, snow or risk on a grid over the corridor for 0–48 h
    after departure. Wind and snow show moving particles. A slider and a play button step
    through the hours.
 
@@ -166,7 +172,8 @@ playwright/     browser tests against the running app
 - **Heatmap colours follow the rules.** Each colour ramp is anchored on the rule thresholds,
   so the legend equals the rules. Each layer and hour is coloured once into an image through
   a 1,024-step lookup table, then drawn as a MapLibre canvas source with linear resampling.
-  Rain and Risk are upsampled 5× first, so band edges curve instead of stair-stepping.
+  Rain and Risk are upsampled 5× first, so band edges curve instead of stair-stepping. The
+  field fades out toward the grid's edges, so it never ends in a hard box.
 - **Particles stay in the corridor.** They are drawn on a 2D canvas over the map: wind streaks
   and snow flakes, only along the trip corridor. They are capped at 800 on desktop and 170 on
   phones. The particle count adapts to frame cost. Particles pause while the map moves or the
@@ -182,9 +189,9 @@ playwright/     browser tests against the running app
 
 | Command | What | Needs |
 |---|---|---|
-| `pnpm test` | pytest (65): rules, the recommendation, geometry, the demo scenario. Then a TypeScript typecheck and vitest (48): the same rule vectors, field sampling, ramps | nothing running |
-| `pnpm test:api` | vitest (24): the HTTP API (shapes, validation, the demo story, frames) | `pnpm dev` |
-| `pnpm test:e2e` | Playwright (10) on desktop and a Pixel 7 viewport: the boot recommendation, a load flip, no safe route, deep links, the phone bottom sheet, 48 slider hours with zero requests, and a performance check | `pnpm dev` |
+| `pnpm test` | pytest (68): rules, the recommendation, geometry, time zones, the demo scenario. Then a TypeScript typecheck and vitest (52): the same rule vectors, field sampling, ramps, zoned clock times | nothing running |
+| `pnpm test:api` | vitest (25): the HTTP API (shapes, validation, the demo story, time zones, frames) | `pnpm dev` |
+| `pnpm test:e2e` | Playwright (11) on desktop and a Pixel 7 viewport, with the browser set to Tokyo time: the boot recommendation with local arrival time, live vs demo notes, a load flip, no safe route, deep links, the phone bottom sheet, 48 slider hours with zero requests, and a performance check | `pnpm dev` |
 
 `TEST_GPU=1 pnpm test:e2e` runs the browser on the machine's GPU. The default is SwiftShader,
 which works anywhere but renders the map slowly.
@@ -217,7 +224,6 @@ The performance test fails if a warm slider move takes 2 ms or more (median).
 - **No geocoding UI.** From and To are free text, sent to the routing provider's geocoder.
 - **Live routing has not been verified against openrouteservice's limits on alternative
   routes** for long trips. The demo providers always give three.
-- **Times are shown in the browser's time zone.**
 - **Particles are a projected 2D canvas**, not a WebGL layer.
 - **"Start this route" is a placeholder.** The app is a planning aid, not navigation.
 
