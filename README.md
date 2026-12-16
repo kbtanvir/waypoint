@@ -1,0 +1,228 @@
+# Waypoint
+
+Weather-aware truck routing. Give it an origin, a destination, a departure time and a load
+weight. It finds three routes, checks the weather at every checkpoint at the time the truck
+will be there, rates the risk with the rules below and recommends one route. All of it is on
+a map with a 0–48 hour weather heatmap.
+
+The first screen answers one question: **which route, and is it safe to go?** Every number
+behind that answer is one click away.
+
+![Waypoint: the recommended route, its risk, and the wind field along the trip corridor](docs/screenshot.png)
+
+## Run it
+
+### With Docker (no keys needed)
+
+```sh
+docker compose up --build
+```
+
+Open <http://localhost:8080>. It starts on the **offline demo providers**: a fixed
+Chicago → Detroit scenario with simulated weather. It needs no API keys and gives the same
+result every time. Set `WEB_PORT` to use another port.
+
+Live data comes from [openrouteservice](https://openrouteservice.org) for geocoding and
+routes, and [Open-Meteo](https://open-meteo.com) for forecasts. Open-Meteo needs no key.
+To use them:
+
+```sh
+ROUTING_PROVIDER=live WEATHER_PROVIDER=live ORS_API_KEY=<your key> docker compose up --build
+```
+
+### Locally
+
+Needs Node 22+, pnpm 10 and [uv](https://docs.astral.sh/uv/). uv installs Python 3.12 if it
+is missing.
+
+```sh
+pnpm install
+pnpm bootstrap   # creates backend/.env and frontend-www/.env from their examples, syncs Python, installs Chromium for Playwright
+pnpm dev         # API on :5250, app on :3250 (it proxies /api to the API)
+```
+
+Open <http://127.0.0.1:3250>. To use live data, edit `backend/.env`. Every setting is
+required, and a missing one stops startup with its name. Nothing falls back to a default.
+
+## What it does
+
+1. **Three routes.** It gets heavy-goods-vehicle alternatives from the routing API: geometry,
+   distance, duration and legs.
+2. **Checkpoints.** It puts one every 10, 25 or 50 miles along each route. The ETA at a
+   checkpoint adds up the routing API's leg durations up to that mile.
+3. **Weather at the ETA.** Each checkpoint uses the hourly forecast nearest its ETA. The
+   inspector says which hour that was ("forecast valid 10:00 (+2 h)").
+4. **Risk.** `classify()` rates wind, rain, snow and the load rules. Each checkpoint's
+   level holds until the next checkpoint.
+5. **Recommendation.** It excludes any route with a No Travel mile. It ranks the rest by the
+   preference order below and says in one line why the winner won.
+6. **Heatmap.** It shows wind, rain, snow or risk on a grid over the corridor for 0–48 h
+   after departure. Wind and snow show moving particles. A slider and a play button step
+   through the hours.
+
+### Risk rules
+
+| Factor | Low | Moderate | High | Severe | No Travel |
+|---|---|---|---|---|---|
+| Wind (mph) | < 25 | 25 – <35 | 35 – <45 | 45 – <55 | ≥ 55 |
+| Rain (in/hr) | < 0.10 | 0.10 – <0.25 | 0.25 – <0.50 | 0.50 – 1.00 | > 1.00 |
+| Snow (in/hr) | < 0.5 | 0.5 – <1.0 | 1.0 – <2.0 | 2.0 – 3.0 | > 3.0 |
+
+**Boundaries.** Each band includes its lower bound, so rain 0.25 is High and wind 35 is High.
+Rain and snow No Travel are written as "> 1.00" and "> 3.0", so those stay strict: rain 1.00
+is Severe and 1.01 is No Travel. Wind No Travel is "≥ 55", so it includes 55. Values are
+rounded to display precision before they are classified: wind to whole mph, rain to 0.01,
+snow to 0.1. The screen can never show "0.25 in/hr · Moderate".
+
+**Load rules.** "Over" means strictly over.
+
+- Wind 45–54 mph with a load over 30,000 lb → No Travel.
+- Wind 35–44 mph with a load over 40,000 lb → Severe.
+- Wind ≥ 55 mph is No Travel for any load.
+
+A checkpoint's level is the highest of wind, rain, snow and the load rule. The inspector lists
+what set it, for example "Severe, set by load rule: Wind 35–44 mph with load over 40,000 lb → Severe".
+
+### Recommendation order
+
+1. Routes with any No Travel mile are excluded. They are shown as "Not recommended" and never
+   win.
+2. Among the rest:
+   1. Fewest Severe miles.
+   2. Fewest High miles.
+   3. Lowest average risk, mile-weighted over levels 0–4 and rounded to 2 decimals.
+   4. Shortest travel time.
+   An exact tie keeps route order.
+3. If every route has a No Travel mile, the app says **No safe route right now**. It suggests
+   leaving at another time or lightening the load, and selects the route with the fewest
+   No Travel miles.
+
+The reason line names the first criterion where the winner and the runner-up differ, for
+example "0 severe mi on both; ties broken on high miles (50 mi vs 100 mi on Route 03)".
+
+### Try this (demo providers)
+
+| Change | What happens |
+|---|---|
+| Default (tomorrow 08:00, 35,000 lb) | Northern crosses a lakeshore gust cell: Not recommended, 50 mi No Travel. Direct wins on High miles (50 vs 100). |
+| Load 45,000 lb | Direct's 35–44 mph squall becomes Severe, so Southern wins. |
+| Departure +10 h | The gust cell has passed, and Northern, the fastest, wins. |
+| Departure +19 h to +34 h | A cold front with 45+ mph winds: No safe route at 35,000 lb. |
+| Slider +18 h → +44 h, Rain or Snow | The front sweeps west to east, with snow on its north side. |
+
+**Deep links** reproduce any of these:
+
+| Parameter | Effect |
+|---|---|
+| `?load=45000` | Load weight |
+| `?spacing=10` | Checkpoint spacing |
+| `?dep=22` | Hours after the default departure |
+| `?h=24` | Slider hour |
+| `?layer=wind\|rain\|snow\|risk` | Heatmap layer |
+| `?route=3` | Selected route |
+| `?cp=2.6` | Inspector on route 2, checkpoint 6 |
+| `?drawer` | Opens the details drawer |
+| `?rules` | Opens the rules note |
+| `?light` | Light theme |
+| `?mm` | Rain in mm/hr |
+
+## Architecture
+
+```
+backend/        Django 5 + DRF + drf-spectacular, no database
+  waypoint/engine/      pure functions: rules (classify), recommend, geo (sampling, ETAs)
+  waypoint/providers/   routing + weather: live (openrouteservice, Open-Meteo) or fake; cached
+  waypoint/planner.py   trip = routes → checkpoints → weather at ETA → risk → recommendation
+frontend-www/   React 19 + Vite + Tailwind 4 + MapLibre GL
+  src/core/     the client's copy of classify, colour ramps, field sampling, wording
+  src/app/      generated API client wrappers, deep links, the weather-field cache
+  src/map/      MapLibre layers, markers and the particle canvas
+  src/ui/       decision card, drawer, inspector, layer panel, time bar
+vitest/         API tests against the running backend
+playwright/     browser tests against the running app
+```
+
+- **The server is the source of truth.** Routes, checkpoints, ETAs, risk and the
+  recommendation all come from `POST /api/trips`. The browser keeps a copy of `classify()`
+  for one job only: recolouring the Risk heatmap when the load changes. The server's pytest
+  suite and the client's vitest suite run the **same test vectors**, which keeps the copy
+  honest.
+- **Two requests.** `POST /api/trips` returns the routes and the recommendation, and they
+  render first. `POST /api/trips/frames` returns the heatmap grid and its 49 hourly frames.
+  It is sent after the routes are on screen.
+- **Forecasts are cached by (point, hour).** A load-only change never fetches weather again.
+- **The API is typed end to end.** The OpenAPI schema is at `/api/schema`, and the frontend
+  uses only the client generated from it (`pnpm gen`, [orval](https://orval.dev)).
+- **Provider switch.** `ROUTING_PROVIDER` and `WEATHER_PROVIDER` are each `live` or `fake`.
+  The fake providers implement the same interfaces as the live ones. The tests run on fake,
+  so they need no network and no key.
+
+### Map and heatmap
+
+- **The route is the hero; the weather is context.** The selected route is a bold white line,
+  coloured only where a checkpoint is Moderate or worse. Severe and No Travel stretches are
+  hatched, so they don't rely on colour alone. The other two routes are dashed, with one tag
+  each in plain words ("Northern · 18 min faster · ⛔ Dangerous wind").
+- **Heatmap colours follow the rules.** Each colour ramp is anchored on the rule thresholds,
+  so the legend equals the rules. Each layer and hour is coloured once into an image through
+  a 1,024-step lookup table, then drawn as a MapLibre canvas source with linear resampling.
+  Rain and Risk are upsampled 5× first, so band edges curve instead of stair-stepping.
+- **Particles stay in the corridor.** They are drawn on a 2D canvas over the map: wind streaks
+  and snow flakes, only along the trip corridor. They are capped at 800 on desktop and 170 on
+  phones. The particle count adapts to frame cost. Particles pause while the map moves or the
+  tab is hidden, and never start under `prefers-reduced-motion`.
+- **The slider never touches the network or React.** The hour lives in a small store, and the
+  field, the truck marker, the glow and the drawer's cursors read it directly. Hours not yet
+  shown are prepared in idle time, in 6 ms slices.
+- **Phones and portrait screens** get a full-screen map with the decision card as a bottom
+  sheet. The map refits to whatever space the panels leave free, measured from the panels
+  themselves.
+
+## Tests
+
+| Command | What | Needs |
+|---|---|---|
+| `pnpm test` | pytest (65): rules, the recommendation, geometry, the demo scenario. Then a TypeScript typecheck and vitest (48): the same rule vectors, field sampling, ramps | nothing running |
+| `pnpm test:api` | vitest (24): the HTTP API (shapes, validation, the demo story, frames) | `pnpm dev` |
+| `pnpm test:e2e` | Playwright (10) on desktop and a Pixel 7 viewport: the boot recommendation, a load flip, no safe route, deep links, the phone bottom sheet, 48 slider hours with zero requests, and a performance check | `pnpm dev` |
+
+`TEST_GPU=1 pnpm test:e2e` runs the browser on the machine's GPU. The default is SwiftShader,
+which works anywhere but renders the map slowly.
+
+## Performance
+
+Measured by `playwright/tests/perf.spec.ts`: headless Chromium on a desktop GPU (ANGLE/OpenGL),
+demo providers, numbers read from `window.__perf`.
+
+| | 1440 × 900 | 412 × 839 |
+|---|---|---|
+| Boot → routes painted | 249 ms | 253 ms |
+| First heatmap frame drawn | 2 ms | 1.6 ms |
+| All 49 hours × 4 layers prepared (in idle time) | 162 ms CPU, 0.56 s wall | 159 ms CPU, 0.43 s wall |
+| Slider move, every layer | 0.0 ms median, 0.2 ms max | 0.0 ms median, 0.2 ms max |
+| Particles | 60 fps; wind 452 at 0.5 ms a frame, snow 461 at 2.3 ms | 60 fps; 118 at 0.3 ms, 121 at 0.6 ms |
+| Load edit → repainted (includes the API round trip) | 46 ms | — |
+
+The performance test fails if a warm slider move takes 2 ms or more (median).
+
+## Known simplifications
+
+- **Weather is a point value per checkpoint**, at the forecast hour nearest the ETA. It is not
+  a worst case over the stretch to the next checkpoint.
+- **Live wind is the 10 m sustained speed** from Open-Meteo. Gusts are not used.
+- **The live heatmap grid is coarser** (20 × 12 cells) to stay within Open-Meteo's free
+  request budget. The demo grid is 48 × 30.
+- **The demo scenario is fixed**: origin and destination only change the labels. Its routes
+  are smooth curves, not real roads.
+- **No geocoding UI.** From and To are free text, sent to the routing provider's geocoder.
+- **Live routing has not been verified against openrouteservice's limits on alternative
+  routes** for long trips. The demo providers always give three.
+- **Times are shown in the browser's time zone.**
+- **Particles are a projected 2D canvas**, not a WebGL layer.
+- **"Start this route" is a placeholder.** The app is a planning aid, not navigation.
+
+## Licence
+
+[MIT](LICENSE). Map © [OpenFreeMap](https://openfreemap.org),
+© [OpenMapTiles](https://www.openmaptiles.org/), data ©
+[OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
