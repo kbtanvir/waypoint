@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { boot } from './helpers';
 
 test('boot: the recommended route and its state are the first thing on screen', async ({ page }) => {
@@ -191,6 +191,65 @@ for (const query of ['', '?layer=risk&route=1&cp=1.3', '?route=3']) {
     await expectNoLabelOverlap(page);
   });
 }
+
+/** The numbers panel: axis labels clear each other, headers stay on one line, tracks span the axis. */
+async function expectTidyNumbers(page: Page) {
+  const panel = page.getByTestId('drawer').locator('details.numbers');
+  await expect(panel.locator('.axis span').first()).toBeVisible();
+  await expect(panel.locator('.axis span.end')).toHaveCount(1);
+  await panel.locator('.compare').scrollIntoViewIfNeeded();
+  const m = await panel.evaluate((root) => {
+    const box = (e: Element) => e.getBoundingClientRect();
+    const visible = (e: Element) => box(e).width > 0 && getComputedStyle(e).display !== 'none';
+    const labels = [...root.querySelectorAll('.axis span')].map((e) => ({ t: e.textContent, ...box(e).toJSON() }));
+    const heads = [...root.querySelectorAll('.mhead span')].filter(visible)
+      .map((e) => ({ t: e.textContent, h: box(e).height, line: parseFloat(getComputedStyle(e).lineHeight) || 1.4 * parseFloat(getComputedStyle(e).fontSize) }));
+    const axis = box(root.querySelector('.axis')!);
+    const tracks = [...root.querySelectorAll('.track')].map((e) => [box(e).left, box(e).right]);
+    const note = box(root.querySelector('.spacing > small')!), group = box(root.querySelector('.spacing .seggroup')!);
+    const buttons = [...root.querySelectorAll('.spacing .seggroup button')].map((e) => [box(e).height, (e as HTMLElement).scrollWidth - (e as HTMLElement).clientWidth]);
+    const cells = [...root.querySelectorAll('.mvals div')].map((e) => (e as HTMLElement).scrollWidth - (e as HTMLElement).clientWidth);
+    return { labels, heads, axis: [axis.left, axis.right], tracks, note: note.toJSON(), group: group.toJSON(), buttons, cells };
+  });
+  // No two axis labels touch, and all of them sit inside the axis.
+  const ls = [...m.labels].sort((a, b) => a.left - b.left);
+  for (let i = 1; i < ls.length; i++) expect(ls[i].left, `${ls[i - 1].t} / ${ls[i].t}`).toBeGreaterThanOrEqual(ls[i - 1].right);
+  for (const l of ls) {
+    expect(l.left).toBeGreaterThanOrEqual(m.axis[0] - 0.5);
+    expect(l.right).toBeLessThanOrEqual(m.axis[1] + 0.5);
+  }
+  // Column headers (when shown) are one line each.
+  for (const h of m.heads) expect(h.h, h.t!).toBeLessThan(h.line * 1.5);
+  // Every track spans exactly the axis above it.
+  for (const [l, r] of m.tracks) {
+    expect(Math.abs(l - m.axis[0])).toBeLessThan(1.5);
+    expect(Math.abs(r - m.axis[1])).toBeLessThan(1.5);
+  }
+  // The spacing note never squeezes the buttons: one-line buttons, no overflow, no overlap.
+  for (const [h, over] of m.buttons) {
+    expect(h).toBeLessThan(40);
+    expect(over).toBeLessThanOrEqual(0);
+  }
+  const apart = m.note.right <= m.group.left || m.note.bottom <= m.group.top;
+  expect(apart).toBe(true);
+  // No number overflows its cell.
+  for (const over of m.cells) expect(over).toBeLessThanOrEqual(0);
+}
+
+// The numbers widen the drawer to min(660 px, 48vw): these viewports give a 660 and a 440 px drawer.
+for (const [drawerPx, size] of [[660, { width: 1440, height: 900 }], [440, { width: 917, height: 900 }]] as const) {
+  test(`the numbers panel stays tidy in a ${drawerPx} px drawer`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await boot(page, '?drawer&rules');
+    expect(Math.round((await page.getByTestId('drawer').boundingBox())!.width)).toBe(drawerPx);
+    await expectTidyNumbers(page);
+  });
+}
+
+test('@phone the numbers panel stays tidy', async ({ page }) => {
+  await boot(page, '?drawer&rules');
+  await expectTidyNumbers(page);
+});
 
 test('a trip with only two distinct routes says so', async ({ page }) => {
   await page.route('**/api/trips', async (route) => {

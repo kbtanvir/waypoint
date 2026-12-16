@@ -1,9 +1,10 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Route, TripResponse } from '../api/generated/waypoint';
 import { clock, clockSpan, clockZ, duration, HOUR_MS, routeNo, zoneAbbr } from '../core/format';
 import { LEVELS, LOAD_RULES, THRESHOLDS } from '../core/rules';
 import { ADVICE, arrivalMs, badStretches, criterionText, plainHazard, STATES, verdict, zoneAtMile, type DriveState } from '../core/words';
 import { hourStore } from '../app/store';
+import { axisTicks } from './axis';
 
 type Props = {
   plan: TripResponse;
@@ -22,10 +23,10 @@ type Props = {
 };
 
 const CRITERIA = [
-  { key: 'severe_mi', label: 'SEVERE' },
-  { key: 'high_mi', label: 'HIGH' },
-  { key: 'avg_risk', label: 'AVG RISK' },
-  { key: 'mins', label: 'TIME' },
+  { key: 'severe_mi', label: 'SEVERE', head: 'Severe', title: '1st: fewest Severe miles' },
+  { key: 'high_mi', label: 'HIGH', head: 'High', title: '2nd: fewest High miles' },
+  { key: 'avg_risk', label: 'AVG RISK', head: 'Avg', title: '3rd: lowest mile-weighted average risk (Low 0 … No Travel 4)' },
+  { key: 'mins', label: 'TIME', head: 'Time', title: '4th: shortest drive time' },
 ];
 
 /** "Why this route": plain language first, every number behind "Show all the numbers". */
@@ -74,7 +75,7 @@ export function Drawer(p: Props) {
         <summary>Show all the numbers</summary>
         <p className="why">{rec.why}</p>
         <p className="why2">{rec.excluded.join(' ')}</p>
-        <div className="spread" style={{ marginTop: 14 }}>
+        <div className="spread spacing" style={{ marginTop: 14 }}>
           <small>Risk from the forecast at each checkpoint's ETA, held to the next checkpoint</small>
           <div>
             <small id="spacingLbl">SPACING</small>
@@ -100,7 +101,17 @@ function Compare({ plan, selected, cp, onSelect, onInspect }: Props) {
   const frameStartMs = Date.parse(plan.trip.frameStart);
   const span = Math.max(...routes.map((r) => r.durationMin)), fastest = Math.min(...routes.map((r) => r.durationMin));
   const decider = CRITERIA.findIndex((c) => c.key === rec.decidingCriterion);
-  const root = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null), axis = useRef<HTMLDivElement>(null);
+  const [axisPx, setAxisPx] = useState(0);
+
+  // Axis labels are thinned to the pixels the axis actually has.
+  useEffect(() => {
+    const el = axis.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setAxisPx(Math.round(el.clientWidth)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // The time cursor follows the slider without re-rendering.
   useEffect(() => {
@@ -115,11 +126,7 @@ function Compare({ plan, selected, cp, onSelect, onInspect }: Props) {
     return hourStore.subscribe(place);
   }, [frameStartMs, departMs, span, plan]);
 
-  const ticks = [{ x: 0, t: departMs }];
-  for (let t = Math.ceil(departMs / HOUR_MS + 1e-9) * HOUR_MS; t <= departMs + span * 60e3; t += HOUR_MS) {
-    const x = ((t - departMs) / (span * 60e3)) * 100;
-    if (x > 9 && x < 96) ticks.push({ x, t });
-  }
+  const ticks = axisTicks(departMs, span, oz, axisPx);
 
   const onKey = (e: React.KeyboardEvent, i: number, j: number, n: number) => {
     const to = ({ ArrowRight: j + 1, ArrowLeft: j - 1, Home: 0, End: n - 1 } as Record<string, number>)[e.key];
@@ -134,11 +141,11 @@ function Compare({ plan, selected, cp, onSelect, onInspect }: Props) {
   );
 
   return (
-    <div ref={root}>
+    <div ref={root} className="compare">
       <div className="cmp axisrow" aria-hidden="true">
         <div />
-        <div className="axis">{ticks.map(({ x, t }, k) => <span key={t} style={{ left: `${x.toFixed(2)}%` }}>{k === 0 ? clockZ(t, oz, departMs) : clock(t, oz, departMs)}</span>)}</div>
-        <div className="mhead"><span>1 · SEVERE</span><span>2 · HIGH</span><span>3 · AVG</span><span>4 · TIME</span></div>
+        <div className="axis" ref={axis}>{ticks.map(({ x, text, align }) => <span key={`${x}-${text}`} className={align} style={align === 'end' ? { right: 0 } : { left: `${x.toFixed(2)}%` }}>{text}</span>)}</div>
+        <div className="mhead">{CRITERIA.map((c, k) => <span key={c.key} title={c.title}><small>{k + 1}</small>{c.head}</span>)}</div>
       </div>
       {routes.map((route, i) => {
         const s = route.summary, win = i === rec.winner, out = s.noTravelMi > 0;
@@ -151,17 +158,18 @@ function Compare({ plan, selected, cp, onSelect, onInspect }: Props) {
             </button>
             <div className="trackwrap">
               <div className="track" role="group" aria-label={`${routeNo(i)} segments, ${route.checkpoints.length} checkpoints. Use arrow keys.`}
-                style={{ width: `${((route.durationMin / span) * 100).toFixed(2)}%` }}>
+>
                 {route.checkpoints.map((c, j) => {
                   const on = i === selected && j === cp;
                   const label = `${routeNo(i)}, checkpoint ${j + 1}, miles ${c.mile} to ${c.mile + c.miles}, ${LEVELS[c.risk.level]} risk, ETA ${clockZ(Date.parse(c.eta), c.zone, departMs)}`;
                   const tab = (selected === i ? (cp < 0 ? j === 0 : on) : j === 0) ? 0 : -1;
                   return (
                     <button key={j} className={`seg l${c.risk.level}${on ? ' on' : ''}`} data-route={i} data-cp={j} tabIndex={tab}
-                      style={{ flexBasis: `calc(${((c.miles / route.miles) * 100).toFixed(3)}% - 1px)` }} aria-label={label} title={label}
+                      style={{ flexBasis: `calc(${((c.miles / route.miles) * (route.durationMin / span) * 100).toFixed(3)}% - 1px)` }} aria-label={label} title={label}
                       onClick={() => onInspect(i, j, true)} onKeyDown={(e) => onKey(e, i, j, route.checkpoints.length)} />
                   );
                 })}
+                {route.durationMin < span && <i className="arrive" style={{ left: `${((route.durationMin / span) * 100).toFixed(2)}%` }} />}
               </div>
               <div className="cursor" hidden />
               <div className="under">

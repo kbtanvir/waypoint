@@ -191,13 +191,22 @@
   .seggroup button { border-radius: 0; padding: 6px 12px; white-space: nowrap; }
   .seggroup button:first-child { border-radius: 6px 0 0 6px; }
   .seggroup button:last-child { border-radius: 0 6px 6px 0; }
-  .cmp { display: grid; grid-template-columns: 130px 1fr 210px; gap: 12px; align-items: center; }
-  .axisrow { margin: 16px 11px 4px 15px; }
+  /* The spacing row wraps the note above the buttons before it squeezes them. */
+  .spread.spacing { flex-wrap: wrap; }
+  .spread.spacing > small { flex: 1 1 220px; min-width: 0; }
+  .spread.spacing > div { flex: none; }
+  /* The compare panel lays itself out by its own width, not the window's. */
+  .compare { container: compare / inline-size; }
+  .cmp { display: grid; grid-template-columns: 124px minmax(0, 1fr) 224px; gap: 12px; align-items: center; }
+  /* Same box as a route row (border + padding), so the axis spans exactly the tracks under it. */
+  .axisrow { margin: 16px 0 4px; padding: 0 10px; border: 1px solid transparent; border-left-width: 4px; }
   .axis { position: relative; height: 16px; color: var(--muted); font-size: var(--fs-label); }
   .axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
-  .axis span:first-child { transform: none; }
-  .mhead, .mvals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; text-align: right; }
-  .mhead span { font-size: var(--fs-label); font-weight: 750; letter-spacing: 0.5px; color: var(--muted); }
+  .axis span.start { transform: none; }
+  .axis span.end { transform: none; font-weight: 700; }
+  .mhead, .mvals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; text-align: right; }
+  .mhead span { font-size: var(--fs-label); font-weight: 750; color: var(--muted); white-space: nowrap; cursor: help; }
+  .mhead small { font-size: 9px; font-weight: 600; opacity: 0.75; margin-right: 3px; }
   .rrow { padding: 10px; border: 1px solid var(--line); border-left: 4px solid transparent; margin: 7px 0; border-radius: 6px; }
   .rrow.selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
   .rrow.out { border-left-color: var(--nt); }
@@ -207,7 +216,9 @@
   .rbtn:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
   .rbtn b { font-size: var(--fs-body); }
   .trackwrap { position: relative; }
-  .track { display: flex; height: 24px; background: var(--bg); gap: 1px; }
+  .track { position: relative; display: flex; height: 24px; background: var(--bg); gap: 1px; }
+  /* Shorter routes arrive before the axis ends: a mark at arrival, the rest of the lane empty. */
+  .track .arrive { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--muted); pointer-events: none; }
   .seg { border: 0; border-radius: 0; padding: 0; min-width: 0; flex-shrink: 0; }
   .seg:hover { outline: 2px solid var(--ink); outline-offset: -2px; }
   .seg.on { outline: 3px solid var(--accent); outline-offset: -3px; position: relative; z-index: 1; }
@@ -302,16 +313,6 @@
   .drawer-open .timebar { right: 8px; }
   /* the inspector takes the decision sheet's place: same slot, one sheet at a time */
   .inspect { left: 8px; right: 8px; bottom: 54px; top: auto; width: auto; max-width: none; max-height: 52%; z-index: 6; }
-  .cmp { grid-template-columns: 1fr auto; grid-template-areas: 'name metrics' 'track track'; gap: 8px; }
-  .cmp > :nth-child(1) { grid-area: name; }
-  .cmp > :nth-child(2) { grid-area: track; }
-  .cmp > :nth-child(3) { grid-area: metrics; }
-  .axisrow { grid-template-areas: 'track track'; margin: 12px 9px 0 13px; }
-  .axisrow > :nth-child(1), .axisrow > :nth-child(3) { display: none; }
-  .mhead { display: none; }
-  .mvals { grid-template-columns: repeat(4, auto); gap: 2px; }
-  .mvals div { font-size: var(--fs-meta); }
-  .mvals div::before { content: attr(data-k); display: block; font-size: 9px; font-weight: 700; color: var(--muted); letter-spacing: 0.4px; }
   .clock { min-width: 0; }
 }
 
@@ -325,4 +326,18 @@
   position: static; flex: none; width: auto; max-width: none; max-height: 48%; overflow: auto; margin: 0;
   border: 0; border-top: 2px solid var(--accent); border-radius: 0; box-shadow: 0 -8px 20px #0003; backdrop-filter: none;
   background: var(--solid); padding: 12px 22px 14px;
+}
+
+/* A narrow compare panel (a narrow drawer, or any phone sheet): name and numbers on one line,
+   the track full width under them, each number labelled in place of the column headers. */
+@container compare (max-width: 560px) {
+  .cmp { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'name metrics' 'track track'; gap: 8px; }
+  .cmp > :nth-child(1) { grid-area: name; }
+  .cmp > :nth-child(2) { grid-area: track; }
+  .cmp > :nth-child(3) { grid-area: metrics; }
+  .axisrow { grid-template-areas: 'track track'; margin-top: 12px; }
+  .axisrow > :nth-child(1), .axisrow > :nth-child(3) { display: none; }
+  .mvals { grid-template-columns: repeat(4, auto); gap: 2px; }
+  .mvals div { font-size: var(--fs-meta); }
+  .mvals div::before { content: attr(data-k); display: block; font-size: 9px; font-weight: 700; color: var(--muted); letter-spacing: 0.4px; }
 }
