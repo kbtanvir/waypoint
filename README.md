@@ -182,8 +182,12 @@ playwright/     browser tests against the running app
   field, the truck marker, the glow and the drawer's cursors read it directly. Hours not yet
   shown are prepared in idle time, in 6 ms slices.
 - **Phones and portrait screens** get a full-screen map with the decision card as a bottom
-  sheet. The map refits to whatever space the panels leave free, measured from the panels
-  themselves.
+  sheet in two columns (arrival on the left, the reason on the right). A handle collapses it
+  to a one-line peek: route, state, arrival. The map refits to whatever space the panels
+  leave free, measured from the panels themselves.
+- **Chrome stays slim.** A 40 px header, a compact layer bar, and a legend that is one row
+  (name, unit, colour bands) until you tap it for the labelled bands. Text follows one type
+  scale: route name, then arrival, then reason, then details.
 
 ## Tests
 
@@ -191,7 +195,7 @@ playwright/     browser tests against the running app
 |---|---|---|
 | `pnpm test` | pytest (68): rules, the recommendation, geometry, time zones, the demo scenario. Then a TypeScript typecheck and vitest (52): the same rule vectors, field sampling, ramps, zoned clock times | nothing running |
 | `pnpm test:api` | vitest (25): the HTTP API (shapes, validation, the demo story, time zones, frames) | `pnpm dev` |
-| `pnpm test:e2e` | Playwright (11) on desktop and a Pixel 7 viewport, with the browser set to Tokyo time: the boot recommendation with local arrival time, live vs demo notes, a load flip, no safe route, deep links, the phone bottom sheet, 48 slider hours with zero requests, and a performance check | `pnpm dev` |
+| `pnpm test:e2e` | Playwright (12) on desktop and a Pixel 7 viewport, with the browser set to Tokyo time: the boot recommendation with local arrival time, live vs demo notes, a load flip, no safe route, deep links, the phone bottom sheet and its one-line peek, 48 slider hours with zero requests, and a performance check | `pnpm dev` |
 
 `TEST_GPU=1 pnpm test:e2e` runs the browser on the machine's GPU. The default is SwiftShader,
 which works anywhere but renders the map slowly.
