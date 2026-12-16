@@ -305,39 +305,6 @@ wheels = [
 ]
 
 [[package]]
-name = "waypoint-backend"
-version = "0.1.0"
-source = { virtual = "." }
-dependencies = [
-    { name = "django" },
-    { name = "djangorestframework" },
-    { name = "drf-spectacular" },
-    { name = "gunicorn" },
-    { name = "httpx" },
-    { name = "tzdata" },
-    { name = "tzfpy" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "django", specifier = ">=5.2,<6" },
-    { name = "djangorestframework", specifier = ">=3.15" },
-    { name = "drf-spectacular", specifier = ">=0.28" },
-    { name = "gunicorn", specifier = ">=27.0.1" },
-    { name = "httpx", specifier = ">=0.28" },
-    { name = "tzdata", specifier = ">=2026.6" },
-    { name = "tzfpy", specifier = ">=2.2.0" },
-]
-
-[package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=8.3" }]
-
-[[package]]
 name = "sqlparse"
 version = "0.6.1"
 source = { registry = "https://pypi.org/simple" }
@@ -388,3 +355,36 @@ sdist = { url = "https://files.pythonhosted.org/packages/98/60/f174043244c5306c9
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a9/99/3ae339466c9183ea5b8ae87b34c0b897eda475d2aec2307cae60e5cd4f29/uritemplate-4.2.0-py3-none-any.whl", hash = "sha256:962201ba1c4edcab02e60f9a0d3821e82dfc5d2d6662a21abd533879bdb8a686", size = 11488, upload-time = "2025-06-02T15:12:03.405Z" },
 ]
+
+[[package]]
+name = "waypoint-backend"
+version = "0.1.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "django" },
+    { name = "djangorestframework" },
+    { name = "drf-spectacular" },
+    { name = "gunicorn" },
+    { name = "httpx" },
+    { name = "tzdata" },
+    { name = "tzfpy" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "django", specifier = ">=5.2,<6" },
+    { name = "djangorestframework", specifier = ">=3.15" },
+    { name = "drf-spectacular", specifier = ">=0.28" },
+    { name = "gunicorn", specifier = ">=27.0.1" },
+    { name = "httpx", specifier = ">=0.28" },
+    { name = "tzdata", specifier = ">=2026.6" },
+    { name = "tzfpy", specifier = ">=2.2.0" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest", specifier = ">=8.3" }]
