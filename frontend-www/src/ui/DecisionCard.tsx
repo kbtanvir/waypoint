@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { TripInputRequest, TripResponse } from '../api/generated/waypoint';
 import { clockSpan, clockZ, duration, fmtDepart, fmtInt, fromZonedInput, routeNo, toZonedInput, zoneAbbr } from '../core/format';
 import { STATES, STATUS_TEXT, zoneAtMile, type DriveState } from '../core/words';
+import { LEVEL_COLORS } from '../core/rules';
+import { AlertIcon, CheckIcon, ClockIcon, RouteIcon } from './icons';
 
 type Props = {
   plan: TripResponse;
@@ -48,24 +50,26 @@ export function DecisionCard({ plan, input, selected, drawerOpen, collapsed, onC
         <TripEditor input={input} zone={oz} fake={plan.meta.routing === 'fake'} open={editorOpen} onEdit={onEdit} onDone={() => setEditorOpen(false)} />
 
         <div className="micro" data-testid="status">{STATUS_TEXT[b.status]}</div>
-        <div className="namerow">
+        <div className={`namerow ${state}`}>
           <h2 className="rname" data-testid="route-name">{route.name}</h2>
           <span className={`state ${state}`} data-testid="drive-state">{STATES[state]}</span>
         </div>
         <div className="cols">
           <div className="col-a">
-            <div className="arrive"><span className="num">Arrive {arrive}</span></div>
+            <div className="arrive"><span className="num"><ClockIcon /> Arrive {arrive}</span></div>
             <small className="meta">{duration(route.durationMin)} · {route.miles} mi</small>
             <small className="meta">{routeNo(selected)} · via {route.via}</small>
           </div>
           <div className="col-b">
-            <p className="reason" data-testid="reason">{b.reason}</p>
-            <p className="watch">
+            <p className="reason"><RouteIcon /><span data-testid="reason">{b.reason}</span></p>
+            <p className={`watch${w ? ' has' : ''}`} style={w ? ({ '--lc': LEVEL_COLORS[w.level] } as React.CSSProperties) : undefined}>
+              {w ? <AlertIcon /> : <CheckIcon />}<span>
               {w ? (
                 <>
                   <b>{w.level === 4 ? 'No Travel' : 'Watch'}:</b> <span className="nw">{w.hazard}</span> · <span className="nw">mi {w.fromMile}–{w.toMile}</span> · <span className="nw">{clockSpan(Date.parse(w.fromAt), zoneAtMile(route, w.fromMile, dz), Date.parse(w.toAt), zoneAtMile(route, w.toMile, dz), departMs)}</span>
                 </>
               ) : 'No High-risk stretch at your ETAs.'}
+              </span>
             </p>
           </div>
         </div>

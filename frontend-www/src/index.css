@@ -27,6 +27,8 @@
   --dw: min(440px, 48vw);
   /* One type scale: title > lead > body > meta > label. */
   --fs-title: 22px; --fs-lead: 17px; --fs-body: 14px; --fs-meta: 12px; --fs-label: 11px;
+  /* One spacing scale, on an 8 px grid. */
+  --s1: 4px; --s2: 8px; --s3: 16px; --s4: 24px;
 }
 .dark {
   --bg: #0d1319; --panel: #151d26ee; --solid: #151d26; --ink: #e6edf3; --muted: #9aabba; --line: #2b3946;
@@ -76,22 +78,32 @@
   .banner.error { border-color: var(--stop); }
 
   /* decision card */
-  .decide { position: absolute; left: 16px; top: 16px; width: 330px; max-height: calc(100% - 92px); overflow: auto; padding: 14px 16px; z-index: 5; }
+  .decide { position: absolute; left: 16px; top: 16px; width: 330px; max-height: calc(100% - 92px); overflow: auto; padding: var(--s3); z-index: 5; }
+  .icon { flex: none; display: inline-block; }
+  .decide .micro { margin-bottom: var(--s1); }
   .grab, .peek { display: none; }
   .state { flex: none; display: inline-block; font-size: var(--fs-meta); font-weight: 800; letter-spacing: 0.8px; padding: 3px 8px; border-radius: 5px; color: #fff; white-space: nowrap; }
   .state.go { background: var(--go); }
   .state.caution { background: var(--caution); }
   .state.stop { background: repeating-linear-gradient(135deg, var(--stop) 0 6px, #9f1239 6px 10px); }
-  .namerow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 2px 0 6px; }
+  .namerow { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); margin: 0 0 var(--s2); padding-left: var(--s2); border-left: 4px solid var(--sc, transparent); }
+  .namerow.go { --sc: var(--go); }
+  .namerow.caution { --sc: var(--caution); }
+  .namerow.stop { --sc: var(--stop); }
   .rname { font-size: var(--fs-title); font-weight: 800; line-height: 1.15; min-width: 0; overflow-wrap: anywhere; }
-  .cols { display: grid; gap: 6px; }
-  .arrive { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-  .meta { display: block; margin-top: 1px; }
+  .cols { display: grid; gap: var(--s2); margin-bottom: var(--s3); }
+  .arrive { display: flex; align-items: baseline; gap: var(--s2); flex-wrap: wrap; }
+  .num .icon { width: 0.9em; height: 0.9em; vertical-align: -0.08em; margin-right: var(--s1); color: var(--muted); }
+  .meta { display: block; margin-top: 2px; }
   .nw { white-space: nowrap; }
-  .reason { font-size: var(--fs-body); line-height: 1.45; margin: 4px 0; }
-  .watch { font-size: var(--fs-meta); line-height: 1.45; color: var(--muted); margin: 0 0 12px; }
+  .reason { font-size: var(--fs-body); line-height: 1.45; margin: 0 0 var(--s2); }
+  .watch { font-size: var(--fs-meta); line-height: 1.45; color: var(--muted); margin: 0; }
+  .reason, .watch { display: flex; gap: var(--s2); align-items: flex-start; }
+  .reason .icon, .watch .icon { margin-top: 2px; color: var(--muted); }
+  .watch.has .icon { color: var(--lc); }
   .watch b { color: var(--ink); }
-  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .actions { display: flex; gap: var(--s2); flex-wrap: wrap; }
+  .links { margin-top: var(--s2); }
   .actions .primary { flex: 1; font-weight: 700; padding: 11px; }
   .linkish { background: none; border: 0; color: var(--accent); padding: 6px 0; font-weight: 700; font-size: var(--fs-meta); }
   .note { font-size: var(--fs-label); color: var(--muted); margin-top: 6px; }
@@ -138,13 +150,22 @@
   .clock small { font-weight: 600; margin-left: 2px; }
 
   /* inspector */
-  .inspect { position: absolute; right: 20px; bottom: 80px; width: 280px; max-height: calc(100% - 170px); overflow: auto; padding: 14px; z-index: 20; }
+  .inspect { position: absolute; right: 16px; bottom: 76px; width: 300px; max-height: calc(100% - 170px); overflow: auto; padding: var(--s3); z-index: 20; }
+  .ihead { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); margin-top: var(--s2); }
+  .isub { display: block; margin-top: var(--s1); }
   .inspect .close { padding: 2px 9px; }
-  .inspect table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: var(--fs-meta); }
-  .inspect td { padding: 4px 0; border-top: 1px solid var(--line); }
-  .inspect td:last-child { text-align: right; }
-  .inspect .cause { margin: 8px 0; padding: 8px; background: var(--bg); border-radius: 6px; font-size: var(--fs-meta); line-height: 1.45; }
-  .inspect .nav { display: flex; gap: 4px; }
+  .inspect table { width: 100%; border-collapse: collapse; margin: var(--s2) 0; font-size: var(--fs-meta); }
+  .factors th, .factors td { padding: var(--s2) var(--s2) var(--s2) 0; border-top: 1px solid var(--line); vertical-align: middle; }
+  .factors th { padding-left: var(--s2); text-align: left; font-weight: 600; white-space: nowrap; }
+  .factors th .icon { vertical-align: -3px; margin-right: var(--s1); color: var(--muted); }
+  .factors td:last-child { text-align: right; padding-right: var(--s2); }
+  .factors .val { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .factors tr.decider > * { background: color-mix(in srgb, var(--lc) 16%, transparent); }
+  .factors tr.decider > th { box-shadow: inset 3px 0 var(--lc); }
+  .factors tr.decider .icon { color: var(--ink); }
+  .factors .sets { display: block; padding-left: 20px; font-weight: 600; }
+  .inspect .cause { margin: var(--s2) 0; padding: var(--s2); background: var(--bg); border-radius: 6px; font-size: var(--fs-meta); line-height: 1.45; }
+  .inspect .nav { display: flex; gap: var(--s1); }
   .inspect .nav button { padding: 6px 9px; font-size: var(--fs-meta); }
   .inspect .nav .grow { flex: 1; }
   .chip { display: inline-block; font-size: var(--fs-label); font-weight: 800; padding: 1px 6px; border-radius: 3px; color: #fff; min-width: 56px; text-align: center; }
@@ -258,7 +279,7 @@
   .layers button { flex: 1; padding: 5px 2px; }
   .scale { left: 8px; right: auto; top: 44px; width: min(250px, calc(100% - 16px)); }
   .timebar { left: 8px; right: 8px; bottom: 8px; padding: 4px 10px; }
-  .decide { left: 8px; right: 8px; top: auto; bottom: 54px; width: auto; max-height: 46%; overflow: auto; padding: 4px 12px 10px; }
+  .decide { left: 8px; right: 8px; top: auto; bottom: 54px; width: auto; max-height: 46%; overflow: auto; padding: var(--s1) var(--s3) var(--s2); }
   /* the sheet's handle: collapses it to a one-line peek */
   .grab { display: block; margin: 0 auto 2px; width: 56px; height: 18px; padding: 0; border: 0; background: none; color: var(--muted); font-size: var(--fs-label); line-height: 18px; }
   .decide.collapsed { padding-bottom: 6px; }
@@ -266,21 +287,19 @@
   .peek b { font-size: var(--fs-body); font-weight: 800; }
   .peek .state { font-size: var(--fs-label); padding: 2px 6px; }
   .peek-arrive { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .namerow { margin: 2px 0 4px; }
   /* two columns where the sheet is wide enough: arrival on the left, why on the right */
-  .cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 4px 14px; align-items: start; }
-  .reason { margin: 0 0 3px; }
-  .watch { margin: 0 0 8px; }
+  .cols { grid-template-columns: max-content minmax(0, 1fr); gap: var(--s2) var(--s3); align-items: start; margin-bottom: var(--s2); }
+  .arrive .num { white-space: nowrap; }
   .actions .primary { padding: 8px; }
-  .actions { position: sticky; bottom: -10px; z-index: 2; background: var(--solid); padding: 6px 0 4px; display: flex; }
+  .actions { position: sticky; bottom: calc(-1 * var(--s2)); z-index: 2; background: var(--solid); padding: var(--s2) 0 var(--s1); display: flex; }
   .actions button { flex: 1; }
-  .links { margin-top: 0; }
   .foot { padding: 3px 10px; font-size: 10px; }
   .drawer { position: fixed; top: 8vh; left: 0; right: 0; bottom: 0; width: auto; border-left: 0; border-radius: 14px 14px 0 0; z-index: 40; }
   .dscroll { padding: 16px 12px; }
   .drawer-open .layers, .drawer-open .scale { visibility: visible; }
   .drawer-open .timebar { right: 8px; }
-  .inspect { position: fixed; left: 0; right: 0; bottom: 0; top: auto; width: auto; max-width: none; max-height: 46vh; border-radius: 14px 14px 0 0; z-index: 50; box-shadow: 0 -8px 30px #0006; }
+  /* the inspector takes the decision sheet's place: same slot, one sheet at a time */
+  .inspect { left: 8px; right: 8px; bottom: 54px; top: auto; width: auto; max-width: none; max-height: 52%; z-index: 6; }
   .cmp { grid-template-columns: 1fr auto; grid-template-areas: 'name metrics' 'track track'; gap: 8px; }
   .cmp > :nth-child(1) { grid-area: name; }
   .cmp > :nth-child(2) { grid-area: track; }

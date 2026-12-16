@@ -80,6 +80,13 @@ export function verdict(routes: Route[], rec: Recommendation, destination: strin
   return v;
 }
 
+/** The tag on narrow maps: name, time difference and the No Travel mark, without the weather words. */
+export function routeTagShort(routes: Route[], rec: Recommendation, i: number, selected: number): string {
+  const r = routes[i], dm = r.durationMin - routes[selected].durationMin;
+  const delta = dm === 0 ? 'same time' : `${dm > 0 ? '+' : '−'}${Math.abs(dm)} min`;
+  return `${i === rec.winner ? '★ ' : ''}${r.name} · ${delta}${r.summary.noTravelMi > 0 ? ' · ⛔' : ''}`;
+}
+
 /** Map tag for an unselected route: "★ Northern · 18 min faster · ⛔ Dangerous wind". */
 export function routeTag(routes: Route[], rec: Recommendation, i: number, selected: number): string {
   const r = routes[i], dm = r.durationMin - routes[selected].durationMin;

@@ -13,11 +13,12 @@ import { bounds, Line, type LonLat } from '../core/geo';
 import type { Layer } from '../core/ramps';
 import { fmtRain } from '../core/ramps';
 import { bandLevel, classify, LEVEL_COLORS, LEVELS } from '../core/rules';
-import { routeTag } from '../core/words';
+import { routeTag, routeTagShort } from '../core/words';
 import { recordSwap } from '../app/perf';
 import { hourStore } from '../app/store';
 import { UP, type WeatherField } from '../app/weather';
 import { Particles } from './particles';
+import { END_R, placeEnd, placeTag, rectAt, type Pt, type Rect, type Size } from './layout';
 
 const STYLES = {
   dark: 'https://tiles.openfreemap.org/styles/dark',
@@ -79,6 +80,11 @@ export class MapController {
   private pointerType = 'mouse';
   private pillTimer = 0;
   private lastFitKey = '';
+  private tagRoutes: number[] = [];
+  /** The map area no panel covers, in container pixels, from the last fit. */
+  private area: Rect | null = null;
+  /** The basemap's place-label filters, before we hide the names our own labels repeat. */
+  private placeFilters = new Map<string, maplibregl.FilterSpecification | undefined>();
 
   constructor(container: HTMLElement, particleCanvas: HTMLCanvasElement, private pill: HTMLElement, private cb: Callbacks, dark: boolean) {
     this.dark = dark;
@@ -93,6 +99,7 @@ export class MapController {
     });
     this.map.touchZoomRotate.disableRotation();
     this.map.on('style.load', () => this.install());
+    this.map.on('moveend', () => this.layout());
     // The basemap references a few sprite icons it does not ship; give them an empty image.
     this.map.on('styleimagemissing', (e) => {
       if (!this.map.hasImage(e.id)) this.map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) });
@@ -176,7 +183,13 @@ export class MapController {
     } });
     m.addLayer({ id: 'cp-hit', type: 'circle', source: 'cps', paint: { 'circle-radius': 10, 'circle-opacity': 0 } });
 
+    this.placeFilters.clear();
+    for (const l of m.getStyle().layers) {
+      if (l.type === 'symbol' && l['source-layer'] === 'place' && !/state|country/.test(l.id)) this.placeFilters.set(l.id, l.filter);
+    }
+
     this.ready = true;
+    this.hideDuplicatePlaces();
     if (this.weather) this.installField();
     this.renderRoutes();
     this.drawField();
@@ -268,7 +281,9 @@ export class MapController {
 
   setView(v: MapView) {
     const linesChanged = !this.view || this.view.routes !== v.routes;
+    const placesChanged = !this.view || this.view.origin !== v.origin || this.view.destination !== v.destination;
     this.view = v;
+    if (placesChanged) this.hideDuplicatePlaces();
     if (linesChanged) this.lines = v.routes.map((r) => new Line(r.geometry as LonLat[]));
     this.renderRoutes();
     if (linesChanged) this.particles.reset();
@@ -291,37 +306,83 @@ export class MapController {
     this.renderTags();
     this.renderCities(a as LonLat, b as LonLat);
     this.placeTruck();
+    this.layout();
+  }
+
+  /** Our endpoint labels name the cities: hide the basemap's own label for them. */
+  private hideDuplicatePlaces() {
+    const v = this.view;
+    if (!v || !this.ready) return;
+    const names = [v.origin, v.destination].map((s) => s.split(',')[0].trim()).filter(Boolean);
+    const not = ['!', ['in', ['get', 'name'], ['literal', names]]] as maplibregl.ExpressionSpecification;
+    for (const [id, base] of this.placeFilters) {
+      if (this.map.getLayer(id)) this.map.setFilter(id, (base ? ['all', base, not] : not) as maplibregl.FilterSpecification);
+    }
+  }
+
+  /** Endpoint labels beside their ends, away from the route; tags along their routes, clear of both and of each other. */
+  private layout() {
+    const v = this.view;
+    if (!v || !this.ready || !this.lines.length) return;
+    const m = this.map, c = m.getContainer(), W = c.clientWidth, H = c.clientHeight;
+    const full: Rect = { x0: 4, y0: 4, x1: W - 4, y1: H - 4 };
+    const f = this.area;
+    // Tags stay above and below the panels (the fit's free band), and may use the full width.
+    const area: Rect = f ? { x0: 4, y0: Math.max(4, f.y0 - 8), x1: W - 4, y1: Math.min(H - 4, f.y1 + 8) } : full;
+    const px = (p: LonLat): Pt => { const q = m.project(p as [number, number]); return { x: q.x, y: q.y }; };
+    const size = (el: HTMLElement): Size => ({ w: el.offsetWidth, h: el.offsetHeight });
+    const line = this.lines[v.selected], a = px(line.pointAt(0)), b = px(line.pointAt(1));
+    const end = { w: END_R * 2, h: END_R * 2 };
+    const taken: Rect[] = [rectAt(a, end), rectAt(b, end)];
+    // The selected route itself: labels and tags must not sit on the line the driver follows.
+    for (let k = 1; k < 25; k++) taken.push(rectAt(px(line.pointAt(k / 25)), { w: 10, h: 10 }));
+    ([[0, a, px(line.pointAt(0.08))], [1, b, px(line.pointAt(0.92))]] as const).forEach(([k, at, toward]) => {
+      const mk = this.cities[k];
+      if (!mk) return;
+      const s = size(mk.getElement()), ctr = placeEnd(at, toward, s, taken, full);
+      mk.setOffset([ctr.x - at.x, ctr.y - at.y]);
+      taken.push(rectAt(ctr, s));
+    });
+    const mids = this.lines.map((l) => l.pointAt(0.5)[1]);
+    const top = mids.indexOf(Math.max(...mids));
+    this.tags.forEach((mk, k) => {
+      const i = this.tagRoutes[k], l = this.lines[i], s = size(mk.getElement());
+      const t = placeTag((fr) => px(l.pointAt(fr)), s, i === top, taken, area);
+      const p = px(l.pointAt(t.frac));
+      mk.setLngLat(l.pointAt(t.frac) as [number, number]).setOffset([0, t.dy]);
+      taken.push(rectAt({ x: p.x, y: p.y + t.dy }, s));
+    });
   }
 
   private renderTags() {
     const v = this.view!;
     this.tags.forEach((t) => t.remove());
-    const mids = this.lines.map((l) => l.pointAt(0.5)[1]);
-    const top = mids.indexOf(Math.max(...mids));
+    this.tagRoutes = [];
     this.tags = v.routes.flatMap((r, i) => {
       if (i === v.selected) return [];
       const el = document.createElement('button');
       el.className = `tag${r.summary.noTravelMi > 0 ? ' out' : ''}${i === v.rec.winner ? ' win' : ''}`;
-      el.textContent = routeTag(v.routes, v.rec, i, v.selected);
-      el.setAttribute('aria-label', `Select ${el.textContent}`);
+      // Narrow maps get the short tag; the full words stay in its name and tooltip.
+      const full = routeTag(v.routes, v.rec, i, v.selected);
+      el.textContent = this.map.getContainer().clientWidth < 560 ? routeTagShort(v.routes, v.rec, i, v.selected) : full;
+      el.title = full;
+      el.setAttribute('aria-label', `Select ${full}`);
       el.addEventListener('click', (e) => { e.stopPropagation(); this.cb.onSelect(i); });
-      // On a narrow map a tag a third of the way along would hang off the left edge: centre it.
-      const narrow = this.map.getContainer().clientWidth < 560;
-      const frac = narrow ? 0.5 : [0.3, 0.3, 0.5][i] ?? 0.4;
-      return [new maplibregl.Marker({ element: el, offset: [0, i === top ? -26 : 26] }).setLngLat(this.lines[i].pointAt(frac)).addTo(this.map)];
+      this.tagRoutes.push(i);
+      return [new maplibregl.Marker({ element: el }).setLngLat(this.lines[i].pointAt(0.5)).addTo(this.map)]; // layout() places it
     });
   }
 
   private renderCities(a: LonLat, b: LonLat) {
     const v = this.view!;
     this.cities.forEach((c) => c.remove());
-    const city = (text: string, at: LonLat, anchor: 'top' | 'left', offset: [number, number]) => {
+    const city = (text: string, at: LonLat) => {
       const el = document.createElement('div');
       el.className = 'city';
       el.textContent = text;
-      return new maplibregl.Marker({ element: el, anchor, offset }).setLngLat(at).addTo(this.map);
+      return new maplibregl.Marker({ element: el }).setLngLat(at).addTo(this.map); // layout() places it
     };
-    this.cities = [city(v.origin, a, 'top', [0, 10]), city(v.destination, b, 'left', [10, -10])];
+    this.cities = [city(v.origin, a), city(v.destination, b)];
   }
 
   // ---- time: truck and its glowing segment --------------------------------------------------
@@ -437,6 +498,7 @@ export class MapController {
     const maxH = c.clientWidth - 40, maxV = c.clientHeight - 40;
     const scale = (a: number, b: number, max: number) => (a + b > max ? max / (a + b) : 1);
     const kh = scale(padding.left, padding.right, maxH), kv = scale(padding.top, padding.bottom, maxV);
+    this.area = { x0: padding.left * kh, y0: padding.top * kv, x1: c.clientWidth - padding.right * kh, y1: c.clientHeight - padding.bottom * kv };
     this.map.fitBounds([sw, ne], {
       padding: { top: padding.top * kv, bottom: padding.bottom * kv, left: padding.left * kh, right: padding.right * kh },
       duration: 0,
@@ -445,6 +507,7 @@ export class MapController {
 
   resize() {
     this.map.resize();
+    this.layout();
     this.particles.reset();
   }
 }

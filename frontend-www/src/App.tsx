@@ -40,7 +40,8 @@ function freePadding(phone: boolean, drawer: boolean, numbersOpen: boolean): Pad
     return { left: cardRight + room, top, bottom: 84, right: panelRight + room };
   }
   const top = Math.max(bottomOf(stage, '.layers'), bottomOf(stage, '.scale')) + 8;
-  const dec = document.getElementById('decide')?.getBoundingClientRect();
+  // One bottom sheet at a time: the decision card, or the inspector in its place.
+  const dec = (document.getElementById('decide') ?? document.querySelector('.inspect:not(.docked)'))?.getBoundingClientRect();
   const free = dec && dec.height ? dec.top - stage.top - 8 : stage.height - 64;
   return { left: 46, right: 90, top, bottom: stage.height - Math.max(free, top + 120) };
 }
@@ -167,18 +168,20 @@ export function App() {
   }, [dark]);
 
   // ---- framing: fit the corridor into the free area, refit when that area changes ----
+  // On phones the inspector takes the decision sheet's place (one bottom sheet at a time).
+  const inspectorSheet = phone && cp >= 0 && !drawer;
   const fit = useCallback(() => {
     if (!ctl.current || !plan) return;
     ctl.current.resize();
     ctl.current.fit(freePadding(phone, drawer, numbersOpen));
-  }, [plan, phone, drawer, numbersOpen]);
+  }, [plan, phone, drawer, numbersOpen, inspectorSheet]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { requestAnimationFrame(fit); }, [fit]);
   useEffect(() => {
     let t = 0;
     const onResize = () => { clearTimeout(t); t = window.setTimeout(fit, 120); };
     window.addEventListener('resize', onResize);
-    // The card's size sets the free area on every layout: refit when it changes.
-    const sheet = document.getElementById('decide');
+    // The card's (or the inspector sheet's) size sets the free area: refit when it changes.
+    const sheet = document.getElementById('decide') ?? document.querySelector<HTMLElement>('.inspect:not(.docked)');
     const ro = sheet ? new ResizeObserver(onResize) : null;
     if (ro && sheet) ro.observe(sheet);
     return () => { window.removeEventListener('resize', onResize); ro?.disconnect(); };
@@ -234,7 +237,7 @@ export function App() {
         <canvas className="particles" ref={particlesEl} aria-hidden="true" />
         <div className="pill" ref={pillEl} hidden />
 
-        {plan && input && (
+        {plan && input && !inspectorSheet && (
           <DecisionCard plan={plan} input={input} selected={selected} drawerOpen={drawer} collapsed={collapsed} onCollapse={setCollapsed}
             onEdit={onEdit} onBack={() => select(plan.recommendation.winner)} onToggleDrawer={() => (drawer ? closeDrawer() : setDrawer(true))} />
         )}

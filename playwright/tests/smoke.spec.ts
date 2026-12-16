@@ -165,3 +165,40 @@ test('@phone the sheet collapses to a one-line peek and the map takes the space'
   await expect(page.getByTestId('route-name')).toHaveText('Direct');
   await expect(peek).toHaveCount(0);
 });
+
+/** Every map label, tag and the truck: no two boxes may intersect. */
+async function expectNoLabelOverlap(page: import('@playwright/test').Page) {
+  await expect(page.locator('.city')).toHaveCount(2); // the map's own markers arrive with the style
+  await page.waitForTimeout(300); // the label layout runs on the map's moveend
+  const boxes = await page.locator('.city, .tag, .truck').evaluateAll((els) => els.map((e) => {
+    const r = e.getBoundingClientRect();
+    return { what: `${e.className.split(' ')[0]} ${e.textContent}`, x0: r.left, y0: r.top, x1: r.right, y1: r.bottom };
+  }));
+  const clashes: string[] = [];
+  boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => {
+    if (a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1) clashes.push(`${a.what} × ${b.what}`);
+  }));
+  expect(clashes).toEqual([]);
+}
+
+for (const query of ['', '?layer=risk&route=1&cp=1.3', '?route=3']) {
+  test(`map labels, tags and the truck never overlap (${query || 'default'})`, async ({ page }) => {
+    await boot(page, query);
+    await expectNoLabelOverlap(page);
+  });
+  test(`@phone map labels, tags and the truck never overlap (${query || 'default'})`, async ({ page }) => {
+    await boot(page, query);
+    await expectNoLabelOverlap(page);
+  });
+}
+
+test('@phone one bottom sheet at a time: the inspector takes the decision sheet\'s place', async ({ page }) => {
+  await boot(page, '?layer=risk&route=1&cp=1.3');
+  await expect(page.getByTestId('inspector')).toBeVisible();
+  await expect(page.locator('#decide')).toHaveCount(0);
+  await expect(page.getByTestId('inspector').locator('tr.decider')).toContainText('sets level');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('inspector')).toHaveCount(0);
+  await expect(page.locator('#decide')).toBeVisible();
+  await expect(page.getByTestId('route-name')).toHaveText('Northern');
+});
