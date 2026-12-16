@@ -41,17 +41,26 @@ export function plainHazard(cp: Checkpoint): string {
   return PLAIN[c.factor as Factor][l] + (c.factor === 'wind' ? ` (${Math.round(c.value)} mph)` : '');
 }
 
-export type Stretch = { cp: Checkpoint; fromMs: number; toMs: number };
+export type Stretch = { cp: Checkpoint; fromMs: number; fromZone: string; toMs: number; toZone: string };
+
+/** The time zone at a road mile: the zone of the checkpoint covering it, or the destination's at the end. */
+export function zoneAtMile(route: Route, mile: number, destZone: string): string {
+  if (mile >= route.miles) return destZone;
+  let z = route.checkpoints[0]?.zone ?? destZone;
+  for (const c of route.checkpoints) if (c.mile <= mile) z = c.zone;
+  return z;
+}
 
 /** Every contiguous run of High or worse, with its worst checkpoint and clock times. */
-export function badStretches(route: Route, departMs: number): Stretch[] {
+export function badStretches(route: Route, departMs: number, destZone: string): Stretch[] {
   const out: Stretch[] = [], cps = route.checkpoints;
   const endMs = (b: number) => (b + 1 < cps.length ? Date.parse(cps[b + 1].eta) : arrivalMs(route, departMs));
+  const endZone = (b: number) => (b + 1 < cps.length ? cps[b + 1].zone : destZone);
   for (let a = 0; a < cps.length; a++) {
     if (cps[a].risk.level < 2) continue;
     let b = a;
     while (b + 1 < cps.length && cps[b + 1].risk.level >= 2) b++;
-    out.push({ cp: worstCheckpoint(cps.slice(a, b + 1)), fromMs: Date.parse(cps[a].eta), toMs: endMs(b) });
+    out.push({ cp: worstCheckpoint(cps.slice(a, b + 1)), fromMs: Date.parse(cps[a].eta), fromZone: cps[a].zone, toMs: endMs(b), toZone: endZone(b) });
     a = b;
   }
   return out;

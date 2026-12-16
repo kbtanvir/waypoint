@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react';
 import type { Route, TripResponse } from '../api/generated/waypoint';
-import { clock, duration, HOUR_MS, routeNo } from '../core/format';
+import { clock, clockSpan, clockZ, duration, HOUR_MS, routeNo, zoneAbbr } from '../core/format';
 import { LEVELS, LOAD_RULES, THRESHOLDS } from '../core/rules';
-import { ADVICE, arrivalMs, badStretches, criterionText, plainHazard, STATES, verdict, type DriveState } from '../core/words';
+import { ADVICE, arrivalMs, badStretches, criterionText, plainHazard, STATES, verdict, zoneAtMile, type DriveState } from '../core/words';
 import { hourStore } from '../app/store';
 
 type Props = {
@@ -32,15 +32,16 @@ export function Drawer(p: Props) {
   const departMs = Date.parse(plan.trip.departAt), ref = useRef<HTMLElement>(null);
   useEffect(() => ref.current?.focus(), []);
 
-  const sel = routes[selected], bad = badStretches(sel, departMs), arrive = arrivalMs(sel, departMs);
-  const rows: { ms: number; level: number; title: string; sub?: string }[] = [
-    { ms: departMs, level: 0, title: `Leave ${plan.trip.origin.label}`, sub: bad.length ? '' : 'No bad weather expected on this route.' },
+  const oz = plan.trip.origin.zone, dz = plan.trip.destination.zone;
+  const sel = routes[selected], bad = badStretches(sel, departMs, dz), arrive = arrivalMs(sel, departMs);
+  const rows: { ms: number; zone: string; level: number; title: string; sub?: string }[] = [
+    { ms: departMs, zone: oz, level: 0, title: `Leave ${plan.trip.origin.label}`, sub: bad.length ? '' : 'No bad weather expected on this route.' },
   ];
   bad.forEach((s, k) => {
-    rows.push({ ms: s.fromMs, level: s.cp.risk.level, title: plainHazard(s.cp), sub: ADVICE[s.cp.risk.level] });
-    if (s.toMs < arrive - 60e3 && (!bad[k + 1] || bad[k + 1].fromMs > s.toMs + 60e3)) rows.push({ ms: s.toMs, level: 0, title: 'Weather gets better' });
+    rows.push({ ms: s.fromMs, zone: s.fromZone, level: s.cp.risk.level, title: plainHazard(s.cp), sub: ADVICE[s.cp.risk.level] });
+    if (s.toMs < arrive - 60e3 && (!bad[k + 1] || bad[k + 1].fromMs > s.toMs + 60e3)) rows.push({ ms: s.toMs, zone: s.toZone, level: 0, title: 'Weather gets better' });
   });
-  rows.push({ ms: arrive, level: 0, title: `Arrive in ${plan.trip.destination.label}` });
+  rows.push({ ms: arrive, zone: dz, level: 0, title: `Arrive in ${plan.trip.destination.label}` });
 
   return (
     <section className="drawer" id="drawer" aria-labelledby="drawerTitle" tabIndex={-1} ref={ref} data-testid="drawer">
@@ -50,11 +51,11 @@ export function Drawer(p: Props) {
         {routes.map((r, i) => {
           const ds = r.brief.state as DriveState, w = r.brief.watch;
           const worst = w ? r.checkpoints[w.checkpointIndex] : null;
-          const what = w && worst ? `${plainHazard(worst)} from ${clock(Date.parse(w.fromAt), departMs)} to ${clock(Date.parse(w.toAt), departMs)}` : 'No bad weather on the way';
+          const what = w && worst ? `${plainHazard(worst)}, ${clockSpan(Date.parse(w.fromAt), zoneAtMile(r, w.fromMile, dz), Date.parse(w.toAt), zoneAtMile(r, w.toMile, dz), departMs)}` : 'No bad weather on the way';
           return (
             <button key={r.id} className="proute" aria-current={i === selected} onClick={() => p.onSelect(i)}>
               <span className="top"><span><b>{r.name}</b>{i === rec.winner && <span className="best">★ Best</span>}</span><span className={`st ${ds}`}>{STATES[ds]}</span></span>
-              <span className="when">Arrive {clock(arrivalMs(r, departMs), departMs)} · {duration(r.durationMin)}</span>
+              <span className="when">Arrive {clockZ(arrivalMs(r, departMs), dz, departMs)} · {duration(r.durationMin)}</span>
               <span className="what">{what}</span>
             </button>
           );
@@ -63,7 +64,7 @@ export function Drawer(p: Props) {
       <div className="micro">Your drive on {sel.name}</div>
       <ol className="drive">
         {rows.map((r, k) => (
-          <li key={k}><time>{clock(r.ms, departMs)}</time><i className={`l${r.level}`} /><div><b>{r.title}</b>{r.sub && <span>{r.sub}</span>}</div></li>
+          <li key={k}><time>{clock(r.ms, r.zone, departMs)}{(k === 0 || zoneAbbr(r.ms, r.zone) !== zoneAbbr(rows[k - 1].ms, rows[k - 1].zone)) && <small> {zoneAbbr(r.ms, r.zone)}</small>}</time><i className={`l${r.level}`} /><div><b>{r.title}</b>{r.sub && <span>{r.sub}</span>}</div></li>
         ))}
       </ol>
       <details className="numbers" open={p.numbersOpen} onToggle={(e) => p.onNumbers((e.target as HTMLDetailsElement).open)}>
@@ -90,6 +91,7 @@ export function Drawer(p: Props) {
 
 function Compare({ plan, selected, cp, onSelect, onInspect }: Props) {
   const routes = plan.routes, rec = plan.recommendation, departMs = Date.parse(plan.trip.departAt);
+  const oz = plan.trip.origin.zone, dz = plan.trip.destination.zone;
   const frameStartMs = Date.parse(plan.trip.frameStart);
   const span = Math.max(...routes.map((r) => r.durationMin)), fastest = Math.min(...routes.map((r) => r.durationMin));
   const decider = CRITERIA.findIndex((c) => c.key === rec.decidingCriterion);
@@ -130,7 +132,7 @@ function Compare({ plan, selected, cp, onSelect, onInspect }: Props) {
     <div ref={root}>
       <div className="cmp axisrow" aria-hidden="true">
         <div />
-        <div className="axis">{ticks.map(({ x, t }) => <span key={t} style={{ left: `${x.toFixed(2)}%` }}>{clock(t, departMs)}</span>)}</div>
+        <div className="axis">{ticks.map(({ x, t }, k) => <span key={t} style={{ left: `${x.toFixed(2)}%` }}>{k === 0 ? clockZ(t, oz, departMs) : clock(t, oz, departMs)}</span>)}</div>
         <div className="mhead"><span>1 · SEVERE</span><span>2 · HIGH</span><span>3 · AVG</span><span>4 · TIME</span></div>
       </div>
       {routes.map((route, i) => {
@@ -147,7 +149,7 @@ function Compare({ plan, selected, cp, onSelect, onInspect }: Props) {
                 style={{ width: `${((route.durationMin / span) * 100).toFixed(2)}%` }}>
                 {route.checkpoints.map((c, j) => {
                   const on = i === selected && j === cp;
-                  const label = `${routeNo(i)}, checkpoint ${j + 1}, miles ${c.mile} to ${c.mile + c.miles}, ${LEVELS[c.risk.level]} risk, ETA ${clock(Date.parse(c.eta), departMs)}`;
+                  const label = `${routeNo(i)}, checkpoint ${j + 1}, miles ${c.mile} to ${c.mile + c.miles}, ${LEVELS[c.risk.level]} risk, ETA ${clockZ(Date.parse(c.eta), c.zone, departMs)}`;
                   const tab = (selected === i ? (cp < 0 ? j === 0 : on) : j === 0) ? 0 : -1;
                   return (
                     <button key={j} className={`seg l${c.risk.level}${on ? ' on' : ''}`} data-route={i} data-cp={j} tabIndex={tab}
@@ -160,7 +162,7 @@ function Compare({ plan, selected, cp, onSelect, onInspect }: Props) {
               <div className="under">
                 <small>{s.byLevel[1]} mi moderate</small><small>{s.highMi} mi high</small>
                 <small style={out ? { color: 'var(--nt)', fontWeight: 700 } : undefined}>{s.noTravelMi} mi no travel</small>
-                <small>ETA {clock(arrivalMs(route, departMs), departMs)}</small>
+                <small>ETA {clockZ(arrivalMs(route, departMs), dz, departMs)}</small>
               </div>
             </div>
             <div className="mvals">

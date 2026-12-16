@@ -1,5 +1,5 @@
 import type { TripResponse } from '../api/generated/waypoint';
-import { clock, fmtInt, routeNo } from '../core/format';
+import { clockZ, fmtInt, routeNo } from '../core/format';
 import { LEVELS, type Factor } from '../core/rules';
 import { causeText, fmtValue } from '../core/words';
 import { THRESHOLDS } from '../core/rules';
@@ -19,8 +19,8 @@ export function Inspector({ plan, selected, cp, onInspect, onClose, onPause }: {
         <small>{routeNo(selected).toUpperCase()} · CHECKPOINT {c.index + 1} OF {route.checkpoints.length} · MILES {c.mile}–{c.mile + c.miles}</small>
         <button className="close" aria-label="Close checkpoint details" onClick={onClose}>×</button>
       </div>
-      <div className="spread"><div className="num">ETA {clock(Date.parse(c.eta), departMs)}</div><Chip level={r.level} /></div>
-      <small>Weather at ETA · forecast valid {clock(validMs, departMs)} (+{c.forecastHour} h)</small>
+      <div className="spread"><div className="num">ETA {clockZ(Date.parse(c.eta), c.zone, departMs)}</div><Chip level={r.level} /></div>
+      <small>Weather at ETA · forecast valid {clockZ(validMs, c.zone, departMs)} (+{c.forecastHour} h)</small>
       <table>
         <tbody>
           {r.factors.map((f) => (
@@ -32,7 +32,7 @@ export function Inspector({ plan, selected, cp, onInspect, onClose, onPause }: {
       <div className="cause">{r.level === 0 ? 'Every condition is below Moderate.' : <><b>{LEVELS[r.level]}</b>, set by {causeText(r)}.</>}</div>
       <div className="nav">
         <button aria-label="Previous checkpoint" disabled={cp === 0} onClick={() => onInspect(cp - 1)}>◀</button>
-        <button className="grow" onClick={() => { onPause(); hourStore.set(c.forecastHour); }}>Show map at {clock(validMs, departMs)}</button>
+        <button className="grow" onClick={() => { onPause(); hourStore.set(c.forecastHour); }}>Show map at {clockZ(validMs, plan.trip.origin.zone, departMs)}</button>
         <button aria-label="Next checkpoint" disabled={cp === route.checkpoints.length - 1} onClick={() => onInspect(cp + 1)}>▶</button>
       </div>
     </aside>

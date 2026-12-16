@@ -7,8 +7,28 @@ test('boot: the recommended route and its state are the first thing on screen', 
   await expect(page.getByTestId('route-name')).toHaveText('Direct');
   await expect(page.getByTestId('drive-state')).toHaveText('CAUTION');
   await expect(page.getByTestId('reason')).toHaveText('Avoids the 53 mph gusts on the Northern route (lakeshore).');
+  // Leaving Chicago at 08:00 CT, the browser in Tokyo: arrival is Detroit's local time.
+  await expect(page.getByText('Arrive 13:28 ET')).toBeVisible();
+  await expect(page.getByLabel(/^Leaving \(CT/)).toHaveValue(/T08:00$/);
+  await expect(page.getByTestId('clock')).toHaveText(/^08:00 CT · \+0 h$/);
+  await expect(page.getByText(/Demo data/)).toBeVisible();
+  await expect(page.getByTestId('sources')).toHaveText('Simulated weather · Demo routes · ');
+  await expect(page.getByTestId('legend-title')).toContainText('Wind (mph)');
   await expect(page.getByRole('button', { name: /Northern · 18 min faster · ⛔/ })).toBeVisible();
   await expect(page.locator('.maplibregl-canvas')).toBeVisible();
+});
+
+test('with live providers the demo notes are gone', async ({ page }) => {
+  // The live providers need a key, so relabel the demo plan as live on its way to the page.
+  await page.route('**/api/trips', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    body.meta = { ...body.meta, routing: 'live', weather: 'live' };
+    await route.fulfill({ response: res, json: body });
+  });
+  await boot(page);
+  await expect(page.getByTestId('sources')).toHaveText('Forecast: Open-Meteo · Routing: openrouteservice · ');
+  await expect(page.getByText(/Demo data/)).toHaveCount(0);
 });
 
 test('a 45,000 lb load turns the Direct squall Severe, so Southern wins', async ({ page }) => {

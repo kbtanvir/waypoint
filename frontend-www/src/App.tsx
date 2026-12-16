@@ -209,7 +209,6 @@ export function App() {
   }, []);
   const pause = useCallback(() => setPlaying(false), []);
 
-  const fake = plan?.meta.weather === 'fake' || plan?.meta.routing === 'fake';
 
   return (
     <div className={`app${drawer ? ' drawer-open' : ''}${numbersOpen ? ' numbers-open' : ''}`}>
@@ -229,7 +228,7 @@ export function App() {
         <LayerPanel layer={layer} heatOn={heatOn} rainUnit={rainUnit} loadLb={input?.loadLb ?? 0}
           onLayer={setLayer} onHeat={setHeatOn} onRainUnit={setRainUnit} />
         {plan && (
-          <TimeBar frameStartMs={Date.parse(plan.trip.frameStart)} departMs={Date.parse(plan.trip.departAt)} playing={playing} onPlaying={setPlaying} />
+          <TimeBar frameStartMs={Date.parse(plan.trip.frameStart)} departMs={Date.parse(plan.trip.departAt)} zone={plan.trip.origin.zone} place={plan.trip.origin.label} playing={playing} onPlaying={setPlaying} />
         )}
         {plan && cp >= 0 && plan.routes[selected]?.checkpoints[cp] && (
           <Inspector plan={plan} selected={selected} cp={cp} onInspect={(j) => setCp(j)} onClose={closeInspector} onPause={pause} />
@@ -243,7 +242,9 @@ export function App() {
         {!error && busy && !plan && <div className="panel banner" role="status">Planning routes…</div>}
       </main>
       <footer className="foot">
-        WAYPOINT · {fake ? 'Simulated weather and demo routes' : 'Forecast: Open-Meteo · Routing: openrouteservice'} · Not for navigation ·{' '}
+        WAYPOINT ·{' '}
+        {plan && <span data-testid="sources">{plan.meta.weather === 'live' ? 'Forecast: Open-Meteo' : 'Simulated weather'} · {plan.meta.routing === 'live' ? 'Routing: openrouteservice' : 'Demo routes'} · </span>}
+        Not for navigation ·{' '}
         Map <a href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a>{' '}
         Data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>
       </footer>

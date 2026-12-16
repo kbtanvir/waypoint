@@ -17,7 +17,8 @@ export default defineConfig({
   reporter: [['list']],
   use: {
     baseURL,
-    timezoneId: 'America/Chicago', // the demo trip's local time
+    // A browser far from the trip: every time must still be shown in the zone of its place.
+    timezoneId: 'Asia/Tokyo',
     launchOptions: { args: glArgs },
   },
   projects: [

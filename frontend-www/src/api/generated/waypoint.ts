@@ -166,6 +166,8 @@ export interface Checkpoint {
   forecastAt: string;
   weather: Weather;
   risk: Risk;
+  /** IANA time zone at this point: show its clock times in this zone */
+  readonly zone: string;
 }
 
 /**
@@ -271,6 +273,8 @@ export interface Place {
      * @maxItems 2
      */
   position: number[];
+  /** IANA time zone at this point: show its clock times in this zone */
+  readonly zone: string;
 }
 
 export const RecommendationDecidingCriterion = {...DecidingCriterionEnum,} as const

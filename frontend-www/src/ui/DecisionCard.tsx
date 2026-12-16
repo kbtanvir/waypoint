@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { TripInputRequest, TripResponse } from '../api/generated/waypoint';
-import { clock, duration, fmtDepart, fmtInt, routeNo, toLocalInput } from '../core/format';
-import { STATES, STATUS_TEXT, type DriveState } from '../core/words';
+import { clockSpan, clockZ, duration, fmtDepart, fmtInt, fromZonedInput, routeNo, toZonedInput, zoneAbbr } from '../core/format';
+import { STATES, STATUS_TEXT, zoneAtMile, type DriveState } from '../core/words';
 
 type Props = {
   plan: TripResponse;
@@ -20,30 +20,30 @@ export function DecisionCard({ plan, input, selected, drawerOpen, onEdit, onBack
   const route = plan.routes[selected], b = route.brief, rec = plan.recommendation;
   const departMs = Date.parse(plan.trip.departAt);
   const state = b.state as DriveState;
-  const w = b.watch;
+  const w = b.watch, oz = plan.trip.origin.zone, dz = plan.trip.destination.zone;
   useEffect(() => setNote(''), [selected, plan]);
 
   return (
     <section className="panel decide" id="decide" aria-live="polite" aria-label="Recommendation">
       <button className="tripsum" aria-expanded={editorOpen} aria-controls="editor" onClick={() => setEditorOpen(!editorOpen)}>
         <b>{plan.trip.origin.label} → {plan.trip.destination.label}</b>
-        <span>{fmtDepart(departMs)} · {fmtInt(input.loadLb)} lb · Change</span>
+        <span>{fmtDepart(departMs, oz)} · {fmtInt(input.loadLb)} lb · Change</span>
       </button>
-      <TripEditor input={input} fake={plan.meta.routing === 'fake'} open={editorOpen} onEdit={onEdit} onDone={() => setEditorOpen(false)} />
+      <TripEditor input={input} zone={oz} fake={plan.meta.routing === 'fake'} open={editorOpen} onEdit={onEdit} onDone={() => setEditorOpen(false)} />
 
       <div className="micro" data-testid="status">{STATUS_TEXT[b.status]}</div>
       <div className="rname" data-testid="route-name">{route.name}</div>
       <small>{routeNo(selected)} · via {route.via} · {route.miles} mi</small>
       <div><span className={`state ${state}`} data-testid="drive-state">{STATES[state]}</span></div>
       <div className="arrive">
-        <span className="num">Arrive {clock(departMs + route.durationMin * 60e3, departMs)}</span>
+        <span className="num">Arrive {clockZ(departMs + route.durationMin * 60e3, dz, departMs)}</span>
         <small>{duration(route.durationMin)}</small>
       </div>
       <p className="reason" data-testid="reason">{b.reason}</p>
       <p className="watch">
         {w ? (
           <>
-            <b>{w.level === 4 ? 'No Travel' : 'Watch'}:</b> {w.hazard} · mi {w.fromMile}–{w.toMile} · {clock(Date.parse(w.fromAt), departMs)}–{clock(Date.parse(w.toAt), departMs)}
+            <b>{w.level === 4 ? 'No Travel' : 'Watch'}:</b> {w.hazard} · mi {w.fromMile}–{w.toMile} · {clockSpan(Date.parse(w.fromAt), zoneAtMile(route, w.fromMile, dz), Date.parse(w.toAt), zoneAtMile(route, w.toMile, dz), departMs)}
           </>
         ) : 'No High-risk stretch at your ETAs.'}
       </p>
@@ -62,17 +62,17 @@ export function DecisionCard({ plan, input, selected, drawerOpen, onEdit, onBack
 }
 
 /** Edits apply as you type: load and departure after a short pause, places when you leave the field. */
-function TripEditor({ input, fake, open, onEdit, onDone }: {
-  input: TripInputRequest; fake: boolean; open: boolean; onEdit(p: Partial<TripInputRequest>): void; onDone(): void;
+function TripEditor({ input, zone, fake, open, onEdit, onDone }: {
+  input: TripInputRequest; zone: string; fake: boolean; open: boolean; onEdit(p: Partial<TripInputRequest>): void; onDone(): void;
 }) {
   const [origin, setOrigin] = useState(input.origin);
   const [dest, setDest] = useState(input.destination);
-  const [when, setWhen] = useState(toLocalInput(Date.parse(input.departAt)));
+  const [when, setWhen] = useState(toZonedInput(Date.parse(input.departAt), zone));
   const [load, setLoad] = useState(String(input.loadLb));
   const timer = useRef(0);
 
   useEffect(() => { setOrigin(input.origin); setDest(input.destination); }, [input.origin, input.destination]);
-  useEffect(() => setWhen(toLocalInput(Date.parse(input.departAt))), [input.departAt]);
+  useEffect(() => setWhen(toZonedInput(Date.parse(input.departAt), zone)), [input.departAt, zone]);
   useEffect(() => setLoad(String(input.loadLb)), [input.loadLb]);
 
   const later = (patch: () => Partial<TripInputRequest> | null) => {
@@ -90,9 +90,9 @@ function TripEditor({ input, fake, open, onEdit, onDone }: {
       <div className="fields">
         <label>From<input value={origin} autoComplete="off" onChange={(e) => setOrigin(e.target.value)} onBlur={commitPlaces} onKeyDown={(e) => e.key === 'Enter' && commitPlaces()} /></label>
         <label>To<input value={dest} autoComplete="off" onChange={(e) => setDest(e.target.value)} onBlur={commitPlaces} onKeyDown={(e) => e.key === 'Enter' && commitPlaces()} /></label>
-        <label>Leaving<input type="datetime-local" step={60} value={when} onChange={(e) => {
+        <label>Leaving ({zoneAbbr(Date.parse(input.departAt), zone)}, at the start)<input type="datetime-local" step={60} value={when} onChange={(e) => {
           setWhen(e.target.value);
-          const ms = new Date(e.target.value).getTime();
+          const ms = fromZonedInput(e.target.value, zone);
           later(() => (Number.isFinite(ms) ? { departAt: new Date(ms).toISOString() } : null));
         }} /></label>
         <label>Load weight (lb)<input type="number" min={0} max={80000} step={1000} value={load} onChange={(e) => {

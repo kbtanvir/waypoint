@@ -8,6 +8,7 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers as s
 
 from waypoint.engine.rules import LEVELS
+from waypoint.zones import zone_at
 
 PROVIDER_CHOICES = [("live", "live"), ("fake", "fake")]
 LEVEL_FIELD = dict(min_value=0, max_value=4, help_text="0 Low, 1 Moderate, 2 High, 3 Severe, 4 No Travel")
@@ -34,9 +35,16 @@ class TripInputSerializer(s.Serializer):
 # ---- trip response -----------------------------------------------------------------------
 
 
+ZONE_HELP = "IANA time zone at this point: show its clock times in this zone"
+
+
 class PlaceSerializer(s.Serializer):
     label = s.CharField()
     position = LonLatField()
+    zone = s.SerializerMethodField(help_text=ZONE_HELP)
+
+    def get_zone(self, place) -> str:
+        return zone_at(place.position)
 
 
 class TripSerializer(s.Serializer):
@@ -97,6 +105,10 @@ class CheckpointSerializer(s.Serializer):
     forecastAt = s.DateTimeField(source="forecast_at")
     weather = WeatherSerializer()
     risk = RiskSerializer()
+    zone = s.SerializerMethodField(help_text=ZONE_HELP)
+
+    def get_zone(self, checkpoint) -> str:
+        return zone_at(checkpoint.position)
 
 
 class SummarySerializer(s.Serializer):

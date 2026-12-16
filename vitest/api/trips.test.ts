@@ -26,6 +26,17 @@ describe('POST /trips: the demo script', () => {
     expect(d.brief.watch).toMatchObject({ level: 2, hazard: '42 mph winds', fromMile: 150, toMile: 200 });
   });
 
+  it('names the time zone of every place and checkpoint', async () => {
+    const { body } = await plan();
+    expect(body.trip.origin.zone).toBe('America/Chicago');
+    expect(body.trip.destination.zone).toBe('America/Detroit');
+    for (const r of body.routes) {
+      expect(r.checkpoints[0].zone).toBe('America/Chicago');
+      expect(r.checkpoints.every((c: any) => typeof c.zone === 'string' && c.zone.length > 0)).toBe(true);
+      expect(r.checkpoints.some((c: any) => c.zone !== 'America/Chicago')).toBe(true); // they cross into Eastern time
+    }
+  });
+
   it('45,000 lb: the squall on Direct turns Severe, Southern wins', async () => {
     const { body } = await plan({ loadLb: 45000 });
     expect(body.routes[DIRECT].summary.severeMi).toBeGreaterThan(0);
