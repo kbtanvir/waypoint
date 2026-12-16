@@ -1,0 +1,57 @@
+"""The two seams to the outside world: routing (with geocoding) and weather."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Protocol
+
+from waypoint.engine.model import LonLat, Route
+
+
+class ProviderError(Exception):
+    """An upstream service failed or returned something unusable."""
+
+
+class NotFound(ProviderError):
+    """A place name could not be geocoded."""
+
+
+@dataclass(frozen=True)
+class Place:
+    label: str
+    position: LonLat
+
+
+@dataclass(frozen=True)
+class HourWeather:
+    """Raw hourly forecast at one point, before rounding."""
+
+    wind: float  # mph
+    rain: float  # in/hr
+    snow: float  # in/hr
+    wind_from_deg: float  # direction the wind blows from, degrees clockwise from north
+
+
+class RoutingProvider(Protocol):
+    name: str
+
+    def locate(self, origin: str, destination: str) -> tuple[Place, Place]:
+        """Geocode both ends of the trip."""
+        ...
+
+    def routes(self, origin: Place, destination: Place) -> list[Route]:
+        """Up to three alternatives, fastest first."""
+        ...
+
+
+class WeatherProvider(Protocol):
+    name: str
+    # Forecasts are cached under this key prefix. It changes when the data behind it would.
+    cache_namespace: str
+    # Largest heatmap grid this source can serve in one trip (cols, rows).
+    max_grid: tuple[int, int]
+
+    def hourly(self, points: list[LonLat], start: datetime, hours: int) -> list[list[HourWeather]]:
+        """For each point, `hours` consecutive hourly values starting at `start` (UTC, on the hour)."""
+        ...
