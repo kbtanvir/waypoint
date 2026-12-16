@@ -1,0 +1,208 @@
+import { useEffect, useRef } from 'react';
+import type { Route, TripResponse } from '../api/generated/waypoint';
+import { clock, duration, HOUR_MS, routeNo } from '../core/format';
+import { LEVELS, LOAD_RULES, THRESHOLDS } from '../core/rules';
+import { ADVICE, arrivalMs, badStretches, criterionText, plainHazard, STATES, verdict, type DriveState } from '../core/words';
+import { hourStore } from '../app/store';
+
+type Props = {
+  plan: TripResponse;
+  selected: number;
+  cp: number;
+  numbersOpen: boolean;
+  rulesOpen: boolean;
+  onClose(): void;
+  onSelect(i: number): void;
+  onInspect(i: number, j: number, focus?: boolean): void;
+  onSpacing(s: 10 | 25 | 50): void;
+  onNumbers(open: boolean): void;
+  onRules(open: boolean): void;
+};
+
+const CRITERIA = [
+  { key: 'severe_mi', label: 'SEVERE' },
+  { key: 'high_mi', label: 'HIGH' },
+  { key: 'avg_risk', label: 'AVG RISK' },
+  { key: 'mins', label: 'TIME' },
+];
+
+/** "Why this route": plain language first, every number behind "Show all the numbers". */
+export function Drawer(p: Props) {
+  const { plan, selected } = p, routes = plan.routes, rec = plan.recommendation;
+  const departMs = Date.parse(plan.trip.departAt), ref = useRef<HTMLElement>(null);
+  useEffect(() => ref.current?.focus(), []);
+
+  const sel = routes[selected], bad = badStretches(sel, departMs), arrive = arrivalMs(sel, departMs);
+  const rows: { ms: number; level: number; title: string; sub?: string }[] = [
+    { ms: departMs, level: 0, title: `Leave ${plan.trip.origin.label}`, sub: bad.length ? '' : 'No bad weather expected on this route.' },
+  ];
+  bad.forEach((s, k) => {
+    rows.push({ ms: s.fromMs, level: s.cp.risk.level, title: plainHazard(s.cp), sub: ADVICE[s.cp.risk.level] });
+    if (s.toMs < arrive - 60e3 && (!bad[k + 1] || bad[k + 1].fromMs > s.toMs + 60e3)) rows.push({ ms: s.toMs, level: 0, title: 'Weather gets better' });
+  });
+  rows.push({ ms: arrive, level: 0, title: `Arrive in ${plan.trip.destination.label}` });
+
+  return (
+    <section className="drawer" id="drawer" aria-labelledby="drawerTitle" tabIndex={-1} ref={ref} data-testid="drawer">
+      <div className="spread"><h2 id="drawerTitle">Why this route</h2><button aria-label="Close details" onClick={p.onClose}>×</button></div>
+      <p className="verdict">{verdict(routes, rec, plan.trip.destination.label)}</p>
+      <div className="proutes">
+        {routes.map((r, i) => {
+          const ds = r.brief.state as DriveState, w = r.brief.watch;
+          const worst = w ? r.checkpoints[w.checkpointIndex] : null;
+          const what = w && worst ? `${plainHazard(worst)} from ${clock(Date.parse(w.fromAt), departMs)} to ${clock(Date.parse(w.toAt), departMs)}` : 'No bad weather on the way';
+          return (
+            <button key={r.id} className="proute" aria-current={i === selected} onClick={() => p.onSelect(i)}>
+              <span className="top"><span><b>{r.name}</b>{i === rec.winner && <span className="best">★ Best</span>}</span><span className={`st ${ds}`}>{STATES[ds]}</span></span>
+              <span className="when">Arrive {clock(arrivalMs(r, departMs), departMs)} · {duration(r.durationMin)}</span>
+              <span className="what">{what}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="micro">Your drive on {sel.name}</div>
+      <ol className="drive">
+        {rows.map((r, k) => (
+          <li key={k}><time>{clock(r.ms, departMs)}</time><i className={`l${r.level}`} /><div><b>{r.title}</b>{r.sub && <span>{r.sub}</span>}</div></li>
+        ))}
+      </ol>
+      <details className="numbers" open={p.numbersOpen} onToggle={(e) => p.onNumbers((e.target as HTMLDetailsElement).open)}>
+        <summary>Show all the numbers</summary>
+        <p className="why">{rec.why}</p>
+        <p className="why2">{rec.excluded.join(' ')}</p>
+        <div className="spread" style={{ marginTop: 14 }}>
+          <small>Risk from the forecast at each checkpoint's ETA, held to the next checkpoint</small>
+          <div>
+            <small id="spacingLbl">SPACING</small>
+            <div className="seggroup" role="group" aria-labelledby="spacingLbl">
+              {([10, 25, 50] as const).map((s) => (
+                <button key={s} aria-pressed={plan.trip.spacingMi === s} onClick={() => p.onSpacing(s)}>{s} mi</button>
+              ))}
+            </div>
+          </div>
+        </div>
+        <Compare {...p} />
+        <Legend rulesOpen={p.rulesOpen} onRules={p.onRules} />
+      </details>
+    </section>
+  );
+}
+
+function Compare({ plan, selected, cp, onSelect, onInspect }: Props) {
+  const routes = plan.routes, rec = plan.recommendation, departMs = Date.parse(plan.trip.departAt);
+  const frameStartMs = Date.parse(plan.trip.frameStart);
+  const span = Math.max(...routes.map((r) => r.durationMin)), fastest = Math.min(...routes.map((r) => r.durationMin));
+  const decider = CRITERIA.findIndex((c) => c.key === rec.decidingCriterion);
+  const root = useRef<HTMLDivElement>(null);
+
+  // The time cursor follows the slider without re-rendering.
+  useEffect(() => {
+    const place = () => {
+      const m = (frameStartMs + hourStore.get() * HOUR_MS - departMs) / 60e3, show = m >= 0 && m <= span;
+      root.current?.querySelectorAll<HTMLElement>('.cursor').forEach((c) => {
+        c.hidden = !show;
+        if (show) c.style.left = `calc(${((m / span) * 100).toFixed(2)}% - 1px)`;
+      });
+    };
+    place();
+    return hourStore.subscribe(place);
+  }, [frameStartMs, departMs, span, plan]);
+
+  const ticks = [{ x: 0, t: departMs }];
+  for (let t = Math.ceil(departMs / HOUR_MS + 1e-9) * HOUR_MS; t <= departMs + span * 60e3; t += HOUR_MS) {
+    const x = ((t - departMs) / (span * 60e3)) * 100;
+    if (x > 9 && x < 96) ticks.push({ x, t });
+  }
+
+  const onKey = (e: React.KeyboardEvent, i: number, j: number, n: number) => {
+    const to = ({ ArrowRight: j + 1, ArrowLeft: j - 1, Home: 0, End: n - 1 } as Record<string, number>)[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    onInspect(i, Math.max(0, Math.min(n - 1, to)), true);
+  };
+
+  const cell = (route: Route, i: number, k: number, text: string, cls = '', title?: string) => (
+    <div data-k={CRITERIA[k].label} title={title}
+      className={`${cls}${(i === rec.winner || i === rec.runnerUp) && k === decider ? ' decider' : ''}`}>{text}</div>
+  );
+
+  return (
+    <div ref={root}>
+      <div className="cmp axisrow" aria-hidden="true">
+        <div />
+        <div className="axis">{ticks.map(({ x, t }) => <span key={t} style={{ left: `${x.toFixed(2)}%` }}>{clock(t, departMs)}</span>)}</div>
+        <div className="mhead"><span>1 · SEVERE</span><span>2 · HIGH</span><span>3 · AVG</span><span>4 · TIME</span></div>
+      </div>
+      {routes.map((route, i) => {
+        const s = route.summary, win = i === rec.winner, out = s.noTravelMi > 0;
+        return (
+          <div key={route.id} className={`rrow cmp${selected === i ? ' selected' : ''}${win ? ' win' : ''}${out ? ' out' : ''}`}>
+            <button className="rbtn" aria-current={selected === i} onClick={() => onSelect(i)}>
+              <small>{routeNo(i).toUpperCase()} · {route.via}</small><br />
+              <b>{route.name}</b> <small>{route.miles} mi</small><br />
+              {win && <span className="badge win">★ Recommended</span>} {out && <span className="badge out">Not recommended</span>} {route.durationMin === fastest && <span className="badge fast">Fastest</span>}
+            </button>
+            <div className="trackwrap">
+              <div className="track" role="group" aria-label={`${routeNo(i)} segments, ${route.checkpoints.length} checkpoints. Use arrow keys.`}
+                style={{ width: `${((route.durationMin / span) * 100).toFixed(2)}%` }}>
+                {route.checkpoints.map((c, j) => {
+                  const on = i === selected && j === cp;
+                  const label = `${routeNo(i)}, checkpoint ${j + 1}, miles ${c.mile} to ${c.mile + c.miles}, ${LEVELS[c.risk.level]} risk, ETA ${clock(Date.parse(c.eta), departMs)}`;
+                  const tab = (selected === i ? (cp < 0 ? j === 0 : on) : j === 0) ? 0 : -1;
+                  return (
+                    <button key={j} className={`seg l${c.risk.level}${on ? ' on' : ''}`} data-route={i} data-cp={j} tabIndex={tab}
+                      style={{ flexBasis: `calc(${((c.miles / route.miles) * 100).toFixed(3)}% - 1px)` }} aria-label={label} title={label}
+                      onClick={() => onInspect(i, j, true)} onKeyDown={(e) => onKey(e, i, j, route.checkpoints.length)} />
+                  );
+                })}
+              </div>
+              <div className="cursor" hidden />
+              <div className="under">
+                <small>{s.byLevel[1]} mi moderate</small><small>{s.highMi} mi high</small>
+                <small style={out ? { color: 'var(--nt)', fontWeight: 700 } : undefined}>{s.noTravelMi} mi no travel</small>
+                <small>ETA {clock(arrivalMs(route, departMs), departMs)}</small>
+              </div>
+            </div>
+            <div className="mvals">
+              {out ? cell(route, i, 0, `⛔ ${s.noTravelMi} mi`, 'ntv', 'Excluded: No Travel miles') : cell(route, i, 0, criterionText(route, 'severe_mi'), s.severeMi ? 'bad' : 'zero')}
+              {cell(route, i, 1, criterionText(route, 'high_mi'), s.highMi ? '' : 'zero')}
+              {cell(route, i, 2, criterionText(route, 'avg_risk'))}
+              {cell(route, i, 3, criterionText(route, 'mins'))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function Legend({ rulesOpen, onRules }: { rulesOpen: boolean; onRules(open: boolean): void }) {
+  return (
+    <div className="legend">
+      {LEVELS.map((n, i) => <span key={n}><i className={`swatch l${i}`} />{n}</span>)}
+      <details className="rules" open={rulesOpen} onToggle={(e) => onRules((e.target as HTMLDetailsElement).open)}>
+        <summary><span className="i" aria-hidden="true">i</span>How risk is set</summary>
+        <div className="rulebox">
+          Each band <b>includes its lower bound</b>: rain 0.25 in/hr is High, wind 35 mph is High. Rain and snow reach No Travel only <b>above</b> 1.00 and 3.0 in/hr, as the rules are written.
+          <table>
+            <thead><tr><th />{LEVELS.map((l) => <th key={l}>{l}</th>)}</tr></thead>
+            <tbody>
+              {Object.values(THRESHOLDS).map((t) => {
+                const b = t.bounds.map((v) => v.toFixed(t.digits));
+                return (
+                  <tr key={t.label}>
+                    <th>{t.label} ({t.unit})</th><td>&lt; {b[0]}</td><td>{b[0]}–&lt;{b[1]}</td><td>{b[1]}–&lt;{b[2]}</td>
+                    <td>{b[2]}–{t.strictTop ? b[3] : `<${b[3]}`}</td><td>{t.strictTop ? '> ' : '≥ '}{b[3]}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          Load rules (strictly over the weight): {LOAD_RULES.map((r) => r.text).join('; ')}; wind ≥ 55 mph is No Travel for any load.
+          A checkpoint takes the worst of wind, rain, snow and the load rule, and that risk holds to the next checkpoint.
+          Recommended route: no No Travel miles, then fewest Severe miles, fewest High miles, lowest mile-weighted average risk (Low 0 … No Travel 4), shortest time.
+        </div>
+      </details>
+    </div>
+  );
+}

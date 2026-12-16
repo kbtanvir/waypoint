@@ -1,21 +1,245 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { TripInputRequest, TripResponse } from './api/generated/waypoint';
+import { ApiError, fetchDefaults, fetchFrames, fetchPlan } from './app/api';
+import { readDeepLinks } from './app/deeplinks';
+import { PHONE_QUERY, useMedia } from './app/hooks';
+import { perf } from './app/perf';
+import { hourStore } from './app/store';
+import { WeatherField } from './app/weather';
+import { HOUR_MS } from './core/format';
+import type { Layer } from './core/ramps';
+import { MapController, type Padding } from './map/controller';
+import { DecisionCard } from './ui/DecisionCard';
+import { Drawer } from './ui/Drawer';
+import { Inspector } from './ui/Inspector';
+import { LayerPanel } from './ui/LayerPanel';
+import { TimeBar } from './ui/TimeBar';
 
-type Health = { status: string; routing: string; weather: string };
+/** The part of the map no panel covers, as fitBounds padding. */
+function freePadding(phone: boolean, drawer: boolean, numbersOpen: boolean): Padding {
+  const stage = document.querySelector('.stage')!.getBoundingClientRect();
+  if (!phone) {
+    const dw = Math.min(numbersOpen ? 660 : 440, stage.width * 0.48);
+    // Extra room on the right for the destination's label.
+    return { left: 370, top: 24, bottom: 84, right: (drawer ? dw + 24 : 300) + 70 };
+  }
+  const bottomOf = (sel: string) => {
+    const b = document.querySelector(sel)?.getBoundingClientRect();
+    return b && b.height ? b.bottom - stage.top : 0;
+  };
+  const top = Math.max(bottomOf('.layers'), bottomOf('.scale')) + 8;
+  const dec = document.getElementById('decide')?.getBoundingClientRect();
+  const free = dec && dec.height ? dec.top - stage.top - 8 : stage.height - 64;
+  return { left: 46, right: 90, top, bottom: stage.height - Math.max(free, top + 120) };
+}
+
+const describe = (e: unknown) => (e instanceof ApiError ? e.message : 'Could not reach the server.');
 
 export function App() {
-  const [health, setHealth] = useState<Health | null>(null);
+  const links = useMemo(() => readDeepLinks(location.search), []);
+  const phone = useMedia(PHONE_QUERY);
+  const [dark, setDark] = useState(!links.light);
+  const [input, setInput] = useState<TripInputRequest | null>(null);
+  const [plan, setPlan] = useState<TripResponse | null>(null);
+  const [weather, setWeather] = useState<WeatherField | null>(null);
+  const [selected, setSelected] = useState(0);
+  const [cp, setCp] = useState(-1);
+  const [layer, setLayer] = useState<Layer>(links.layer ?? 'wind');
+  const [heatOn, setHeatOn] = useState(true);
+  const [rainUnit, setRainUnit] = useState<'in' | 'mm'>(links.mm ? 'mm' : 'in');
+  const [drawer, setDrawer] = useState(links.drawer);
+  const [numbersOpen, setNumbersOpen] = useState(links.rules);
+  const [rulesOpen, setRulesOpen] = useState(links.rules);
+  const [playing, setPlaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(true);
 
+  const mapEl = useRef<HTMLDivElement>(null), particlesEl = useRef<HTMLCanvasElement>(null), pillEl = useRef<HTMLDivElement>(null);
+  const ctl = useRef<MapController | null>(null);
+  const firstPlan = useRef(true), framesKey = useRef(''), focusSeg = useRef(false), loadEditT0 = useRef(0);
+
+  const select = useCallback((i: number) => { setSelected(i); setCp(-1); }, []);
+  const inspect = useCallback((i: number, j: number, focus = false) => { setSelected(i); setCp(j); focusSeg.current = focus; }, []);
+
+  // ---- map ----
   useEffect(() => {
-    fetch('/api/health')
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then(setHealth, (e: Error) => setError(e.message));
+    const c = new MapController(mapEl.current!, particlesEl.current!, pillEl.current!, {
+      onSelect: (i) => select(i),
+      onInspect: (j) => setCp(j),
+    }, !links.light);
+    ctl.current = c;
+    return () => c.map.remove();
+  }, [select, links]);
+
+  // ---- boot: defaults + deep links ----
+  useEffect(() => {
+    hourStore.set(Math.max(0, Math.min(48, Math.round(links.hour ?? 0))));
+    fetchDefaults().then((d) => {
+      setInput({
+        origin: d.origin,
+        destination: d.destination,
+        departAt: new Date(Date.parse(d.departAt) + (links.dep ?? 0) * HOUR_MS).toISOString(),
+        loadLb: links.load ?? d.loadLb,
+        spacingMi: links.spacing ?? (d.spacingMi as 10 | 25 | 50),
+      });
+    }, (e) => { setError(describe(e)); setBusy(false); });
+  }, [links]);
+
+  // ---- the plan: routes, checkpoints, recommendation ----
+  useEffect(() => {
+    if (!input) return;
+    const ac = new AbortController();
+    setBusy(true);
+    fetchPlan(input, ac.signal).then((p) => {
+      setError(null);
+      setPlan(p);
+      const rec = p.recommendation;
+      if (firstPlan.current) {
+        firstPlan.current = false;
+        if (links.cp) { setSelected(links.cp[0]); setCp(links.cp[1]); }
+        else { setSelected(links.route !== undefined && p.routes[links.route] ? links.route : rec.selected); setCp(-1); }
+        requestAnimationFrame(() => (perf.bootMs = Math.round(performance.now())));
+      } else {
+        setSelected(rec.selected);
+        setCp(-1);
+        if (loadEditT0.current) {
+          const t0 = loadEditT0.current;
+          loadEditT0.current = 0;
+          requestAnimationFrame(() => (perf.loadEditMs = Math.round(performance.now() - t0)));
+        }
+      }
+    }, (e) => { if (!ac.signal.aborted) setError(describe(e)); }).finally(() => !ac.signal.aborted && setBusy(false));
+    return () => ac.abort();
+  }, [input, links]);
+
+  // ---- the heatmap frames: a second request, after the routes are on screen ----
+  useEffect(() => {
+    if (!plan || !input) return;
+    const key = `${input.origin}|${input.destination}|${plan.trip.frameStart}`;
+    if (key === framesKey.current) return;
+    framesKey.current = key;
+    const ac = new AbortController(), t0 = performance.now();
+    fetchFrames(input, ac.signal).then((res) => {
+      const w = new WeatherField(res, input.loadLb);
+      const f0 = performance.now();
+      w.image(layer, hourStore.get());
+      perf.firstFieldMs = +(performance.now() - f0).toFixed(1);
+      setWeather((old) => { old?.dispose(); return w; });
+      requestAnimationFrame(() => (perf.framesMs = Math.round(performance.now() - t0)));
+      w.warm(layer);
+    }, (e) => { if (!ac.signal.aborted) { framesKey.current = ''; setError(describe(e)); } });
+    return () => ac.abort();
+    // The frames depend on places and the departure hour only; load and spacing never refetch them.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plan?.trip.frameStart, input?.origin, input?.destination]);
+
+  // ---- push state into the map ----
+  useEffect(() => { weather?.setLoad(input?.loadLb ?? 0); }, [weather, input?.loadLb]);
+  useEffect(() => ctl.current?.setWeather(weather), [weather]);
+  useEffect(() => {
+    ctl.current?.setLayer({ layer, heatOn, rainUnit, loadLb: plan?.trip.loadLb ?? 0 });
+  }, [layer, heatOn, rainUnit, plan?.trip.loadLb, weather]);
+  useEffect(() => { if (weather) weather.warm(layer); }, [layer, weather]);
+  useEffect(() => {
+    if (!plan) return;
+    ctl.current?.setView({
+      routes: plan.routes, rec: plan.recommendation, selected, cp,
+      departMs: Date.parse(plan.trip.departAt), frameStartMs: Date.parse(plan.trip.frameStart),
+      origin: plan.trip.origin.label, destination: plan.trip.destination.label,
+    });
+  }, [plan, selected, cp]);
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', dark);
+    ctl.current?.setTheme(dark);
+  }, [dark]);
+
+  // ---- framing: fit the corridor into the free area, refit when that area changes ----
+  const fit = useCallback(() => {
+    if (!ctl.current || !plan) return;
+    ctl.current.resize();
+    ctl.current.fit(freePadding(phone, drawer, numbersOpen));
+  }, [plan, phone, drawer, numbersOpen]);
+  useEffect(() => { requestAnimationFrame(fit); }, [fit]);
+  useEffect(() => {
+    let t = 0;
+    const onResize = () => { clearTimeout(t); t = window.setTimeout(fit, 120); };
+    window.addEventListener('resize', onResize);
+    const sheet = document.getElementById('decide');
+    const ro = phone && sheet ? new ResizeObserver(onResize) : null;
+    if (ro && sheet) ro.observe(sheet);
+    return () => { window.removeEventListener('resize', onResize); ro?.disconnect(); };
+  }, [fit, phone]);
+
+  // ---- keyboard and focus ----
+  useEffect(() => {
+    if (!focusSeg.current || cp < 0) return;
+    focusSeg.current = false;
+    document.querySelector<HTMLElement>(`.seg[data-route="${selected}"][data-cp="${cp}"]`)?.focus();
+  }, [selected, cp]);
+  const closeDrawer = useCallback(() => { setDrawer(false); requestAnimationFrame(() => document.getElementById('why')?.focus()); }, []);
+  const closeInspector = useCallback(() => {
+    const seg = document.querySelector<HTMLElement>(`.seg[data-route="${selected}"][data-cp="${cp}"]`);
+    setCp(-1);
+    requestAnimationFrame(() => seg?.focus());
+  }, [selected, cp]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (cp >= 0) closeInspector();
+      else if (drawer) closeDrawer();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [cp, drawer, closeInspector, closeDrawer]);
+
+  const onEdit = useCallback((patch: Partial<TripInputRequest>) => {
+    setInput((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, ...patch };
+      if (Object.keys(patch).every((k) => k === 'loadLb')) loadEditT0.current = performance.now();
+      return next;
+    });
   }, []);
+  const pause = useCallback(() => setPlaying(false), []);
+
+  const fake = plan?.meta.weather === 'fake' || plan?.meta.routing === 'fake';
 
   return (
-    <main>
-      <h1>Waypoint</h1>
-      <p>{error ? `API unreachable: ${error}` : health ? `API ${health.status} · routing ${health.routing} · weather ${health.weather}` : 'Connecting…'}</p>
-    </main>
+    <div className={`app${drawer ? ' drawer-open' : ''}${numbersOpen ? ' numbers-open' : ''}`}>
+      <header className="topbar">
+        <div className="brand">◈ WAYPOINT</div>
+        <button className="icon" aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'} onClick={() => setDark(!dark)}>{dark ? '☀' : '☾'}</button>
+      </header>
+      <main className="stage">
+        <div className="map" ref={mapEl} role="region" aria-label="Map of the route options over the weather field" />
+        <canvas className="particles" ref={particlesEl} aria-hidden="true" />
+        <div className="pill" ref={pillEl} hidden />
+
+        {plan && input && (
+          <DecisionCard plan={plan} input={input} selected={selected} drawerOpen={drawer}
+            onEdit={onEdit} onBack={() => select(plan.recommendation.winner)} onToggleDrawer={() => (drawer ? closeDrawer() : setDrawer(true))} />
+        )}
+        <LayerPanel layer={layer} heatOn={heatOn} rainUnit={rainUnit} loadLb={input?.loadLb ?? 0}
+          onLayer={setLayer} onHeat={setHeatOn} onRainUnit={setRainUnit} />
+        {plan && (
+          <TimeBar frameStartMs={Date.parse(plan.trip.frameStart)} departMs={Date.parse(plan.trip.departAt)} playing={playing} onPlaying={setPlaying} />
+        )}
+        {plan && cp >= 0 && plan.routes[selected]?.checkpoints[cp] && (
+          <Inspector plan={plan} selected={selected} cp={cp} onInspect={(j) => setCp(j)} onClose={closeInspector} onPause={pause} />
+        )}
+        {plan && drawer && (
+          <Drawer plan={plan} selected={selected} cp={cp} numbersOpen={numbersOpen} rulesOpen={rulesOpen}
+            onClose={closeDrawer} onSelect={select} onInspect={inspect} onSpacing={(s) => onEdit({ spacingMi: s })}
+            onNumbers={setNumbersOpen} onRules={setRulesOpen} />
+        )}
+        {error && <div className="panel banner error" role="alert">{error}</div>}
+        {!error && busy && !plan && <div className="panel banner" role="status">Planning routes…</div>}
+      </main>
+      <footer className="foot">
+        WAYPOINT · {fake ? 'Simulated weather and demo routes' : 'Forecast: Open-Meteo · Routing: openrouteservice'} · Not for navigation ·{' '}
+        Map <a href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a>{' '}
+        Data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>
+      </footer>
+    </div>
   );
 }

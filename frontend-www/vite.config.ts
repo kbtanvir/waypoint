@@ -1,3 +1,4 @@
+import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv } from 'vite';
 
@@ -10,7 +11,9 @@ function required(env: Record<string, string>, key: string): string {
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   return {
-    plugins: [react()],
+    plugins: [react(), tailwindcss()],
+    // MapLibre alone is ~800 kB minified; one chunk is fine for a single-page app.
+    build: { chunkSizeWarningLimit: 1200 },
     server: {
       host: '127.0.0.1',
       port: Number(required(env, 'PORT')),
