@@ -20,7 +20,10 @@ export function LayerPanel({ layer, heatOn, rainUnit, loadLb, onLayer, onHeat, o
         {LAYERS.map((l) => (
           <button key={l} aria-pressed={layer === l} onClick={() => onLayer(l)}>{LAYER_INFO[l].icon} {LAYER_INFO[l].name}</button>
         ))}
-        <button aria-pressed={heatOn} aria-label={heatOn ? 'Hide weather layer' : 'Show weather layer'} onClick={() => onHeat(!heatOn)}>{heatOn ? '◉' : '○'}</button>
+        <button aria-pressed={heatOn} aria-label={heatOn ? 'Hide weather layer' : 'Show weather layer'}
+          title={heatOn ? 'Hide the weather layer' : 'Show the weather layer'} onClick={() => onHeat(!heatOn)}>
+          <span aria-hidden="true">{heatOn ? '◉' : '○'}</span> <span className="layer-toggle-text">{heatOn ? 'On' : 'Off'}</span>
+        </button>
       </div>
       <div className="panel scale">
         <div className="spread">

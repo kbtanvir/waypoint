@@ -15,13 +15,19 @@ import { Inspector } from './ui/Inspector';
 import { LayerPanel } from './ui/LayerPanel';
 import { TimeBar } from './ui/TimeBar';
 
+const LABEL_ROOM = 70;
+
 /** The part of the map no panel covers, as fitBounds padding. */
 function freePadding(phone: boolean, drawer: boolean, numbersOpen: boolean): Padding {
   const stage = document.querySelector('.stage')!.getBoundingClientRect();
   if (!phone) {
     const dw = Math.min(numbersOpen ? 660 : 440, stage.width * 0.48);
-    // Extra room on the right for the destination's label.
-    return { left: 370, top: 24, bottom: 84, right: (drawer ? dw + 24 : 300) + 70 };
+    // Left of the free area: the decision card's measured right edge, plus room for the
+    // origin's label, which is centred under its dot. Right: the legend or the drawer, plus
+    // room for the destination's label.
+    const card = document.getElementById('decide')?.getBoundingClientRect();
+    const left = (card && card.width ? card.right - stage.left : 350) + 24 + LABEL_ROOM;
+    return { left, top: 24, bottom: 84, right: (drawer ? dw + 24 : 300) + LABEL_ROOM };
   }
   const bottomOf = (sel: string) => {
     const b = document.querySelector(sel)?.getBoundingClientRect();
@@ -164,11 +170,12 @@ export function App() {
     let t = 0;
     const onResize = () => { clearTimeout(t); t = window.setTimeout(fit, 120); };
     window.addEventListener('resize', onResize);
+    // The card's size sets the free area on every layout: refit when it changes.
     const sheet = document.getElementById('decide');
-    const ro = phone && sheet ? new ResizeObserver(onResize) : null;
+    const ro = sheet ? new ResizeObserver(onResize) : null;
     if (ro && sheet) ro.observe(sheet);
     return () => { window.removeEventListener('resize', onResize); ro?.disconnect(); };
-  }, [fit, phone]);
+  }, [fit]);
 
   // ---- keyboard and focus ----
   useEffect(() => {
