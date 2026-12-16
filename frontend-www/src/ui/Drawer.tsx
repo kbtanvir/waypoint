@@ -17,6 +17,8 @@ type Props = {
   onSpacing(s: 10 | 25 | 50): void;
   onNumbers(open: boolean): void;
   onRules(open: boolean): void;
+  /** The checkpoint inspector, docked as the drawer's bottom pane while both are open. */
+  children?: React.ReactNode;
 };
 
 const CRITERIA = [
@@ -45,6 +47,7 @@ export function Drawer(p: Props) {
 
   return (
     <section className="drawer" id="drawer" aria-labelledby="drawerTitle" tabIndex={-1} ref={ref} data-testid="drawer">
+      <div className="dscroll">
       <div className="spread"><h2 id="drawerTitle">Why this route</h2><button aria-label="Close details" onClick={p.onClose}>×</button></div>
       <p className="verdict">{verdict(routes, rec, plan.trip.destination.label)}</p>
       <div className="proutes">
@@ -85,6 +88,8 @@ export function Drawer(p: Props) {
         <Compare {...p} />
         <Legend rulesOpen={p.rulesOpen} onRules={p.onRules} />
       </details>
+      </div>
+      {p.children}
     </section>
   );
 }

@@ -195,7 +195,7 @@ playwright/     browser tests against the running app
 |---|---|---|
 | `pnpm test` | pytest (68): rules, the recommendation, geometry, time zones, the demo scenario. Then a TypeScript typecheck and vitest (52): the same rule vectors, field sampling, ramps, zoned clock times | nothing running |
 | `pnpm test:api` | vitest (25): the HTTP API (shapes, validation, the demo story, time zones, frames) | `pnpm dev` |
-| `pnpm test:e2e` | Playwright (12) on desktop and a Pixel 7 viewport, with the browser set to Tokyo time: the boot recommendation with local arrival time, live vs demo notes, a load flip, no safe route, deep links, the phone bottom sheet and its one-line peek, 48 slider hours with zero requests, and a performance check | `pnpm dev` |
+| `pnpm test:e2e` | Playwright (14) on desktop and a Pixel 7 viewport, with the browser set to Tokyo time: the boot recommendation with local arrival time, live vs demo notes, a load flip, no safe route, deep links, the phone bottom sheet and its one-line peek, the inspector docked in the drawer at two desktop sizes, 48 slider hours with zero requests, and a performance check | `pnpm dev` |
 
 `TEST_GPU=1 pnpm test:e2e` runs the browser on the machine's GPU. The default is SwiftShader,
 which works anywhere but renders the map slowly.

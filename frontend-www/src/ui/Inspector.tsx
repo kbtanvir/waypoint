@@ -8,13 +8,13 @@ import { hourStore } from '../app/store';
 const Chip = ({ level }: { level: number }) => <span className={`chip l${level}`}>{LEVELS[level]}</span>;
 
 /** One checkpoint: weather at its ETA, the level and what set it. */
-export function Inspector({ plan, selected, cp, onInspect, onClose, onPause }: {
-  plan: TripResponse; selected: number; cp: number; onInspect(j: number): void; onClose(): void; onPause(): void;
+export function Inspector({ plan, selected, cp, docked = false, onInspect, onClose, onPause }: {
+  docked?: boolean; plan: TripResponse; selected: number; cp: number; onInspect(j: number): void; onClose(): void; onPause(): void;
 }) {
   const route = plan.routes[selected], c = route.checkpoints[cp], r = c.risk;
   const departMs = Date.parse(plan.trip.departAt), validMs = Date.parse(c.forecastAt);
   return (
-    <aside className="panel inspect" aria-label="Checkpoint details" data-testid="inspector">
+    <aside className={`panel inspect${docked ? ' docked' : ''}`} aria-label="Checkpoint details" data-testid="inspector">
       <div className="spread">
         <small>{routeNo(selected).toUpperCase()} · CHECKPOINT {c.index + 1} OF {route.checkpoints.length} · MILES {c.mile}–{c.mile + c.miles}</small>
         <button className="close" aria-label="Close checkpoint details" onClick={onClose}>×</button>

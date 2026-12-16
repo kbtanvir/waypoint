@@ -31,10 +31,13 @@ function freePadding(phone: boolean, drawer: boolean, numbersOpen: boolean): Pad
     // origin's label, which is centred under its dot. Right: the legend or the drawer, plus
     // room for the destination's label.
     const card = document.getElementById('decide')?.getBoundingClientRect();
-    const left = (card && card.width ? card.right - stage.left : 350) + 24 + LABEL_ROOM;
+    const cardRight = card && card.width ? card.right - stage.left : 350;
+    const panelRight = drawer ? dw : 0;
+    // Room for the city labels, unless the map between the panels is too narrow to spare it.
+    const room = stage.width - cardRight - panelRight - 2 * (24 + LABEL_ROOM) >= 240 ? 24 + LABEL_ROOM : 12;
     // The layer bar and the slim legend only cover a band along the top right.
     const top = drawer ? 24 : Math.max(bottomOf(stage, '.layers'), bottomOf(stage, '.scale')) + 12;
-    return { left, top, bottom: 84, right: (drawer ? dw + 24 : 24) + LABEL_ROOM };
+    return { left: cardRight + room, top, bottom: 84, right: panelRight + room };
   }
   const top = Math.max(bottomOf(stage, '.layers'), bottomOf(stage, '.scale')) + 8;
   const dec = document.getElementById('decide')?.getBoundingClientRect();
@@ -191,7 +194,8 @@ export function App() {
   const closeInspector = useCallback(() => {
     const seg = document.querySelector<HTMLElement>(`.seg[data-route="${selected}"][data-cp="${cp}"]`);
     setCp(-1);
-    requestAnimationFrame(() => seg?.focus());
+    // Back to the segment it came from, else to the drawer it was docked in.
+    requestAnimationFrame(() => (seg ?? document.getElementById('drawer'))?.focus());
   }, [selected, cp]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -214,6 +218,11 @@ export function App() {
   const pause = useCallback(() => setPlaying(false), []);
 
 
+
+  const inspector = (docked: boolean) => plan && (
+    <Inspector plan={plan} selected={selected} cp={cp} docked={docked} onInspect={(j) => setCp(j)} onClose={closeInspector} onPause={pause} />
+  );
+
   return (
     <div className={`app${drawer ? ' drawer-open' : ''}${numbersOpen ? ' numbers-open' : ''}`}>
       <header className="topbar">
@@ -234,13 +243,14 @@ export function App() {
         {plan && (
           <TimeBar frameStartMs={Date.parse(plan.trip.frameStart)} departMs={Date.parse(plan.trip.departAt)} zone={plan.trip.origin.zone} place={plan.trip.origin.label} playing={playing} onPlaying={setPlaying} />
         )}
-        {plan && cp >= 0 && plan.routes[selected]?.checkpoints[cp] && (
-          <Inspector plan={plan} selected={selected} cp={cp} onInspect={(j) => setCp(j)} onClose={closeInspector} onPause={pause} />
-        )}
+        {/* With the drawer open the inspector docks inside it as a bottom pane, so the two never overlap. */}
+        {plan && cp >= 0 && plan.routes[selected]?.checkpoints[cp] && !drawer && inspector(false)}
         {plan && drawer && (
           <Drawer plan={plan} selected={selected} cp={cp} numbersOpen={numbersOpen} rulesOpen={rulesOpen}
             onClose={closeDrawer} onSelect={select} onInspect={inspect} onSpacing={(s) => onEdit({ spacingMi: s })}
-            onNumbers={setNumbersOpen} onRules={setRulesOpen} />
+            onNumbers={setNumbersOpen} onRules={setRulesOpen}>
+            {cp >= 0 && plan.routes[selected]?.checkpoints[cp] && inspector(true)}
+          </Drawer>
         )}
         {error && <div className="panel banner error" role="alert">{error}</div>}
         {!error && busy && !plan && <div className="panel banner" role="status">Planning routes…</div>}

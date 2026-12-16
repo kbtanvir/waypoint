@@ -69,6 +69,30 @@ test('deep links open the drawer with the numbers and the rules', async ({ page 
   await expect(drawer).toBeHidden();
 });
 
+for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }]) {
+  test(`with the drawer open the inspector docks inside it and covers none of it (${size.width}×${size.height})`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await boot(page, '?drawer&rules&cp=2.6');
+    const drawer = page.getByTestId('drawer'), inspector = page.getByTestId('inspector');
+    await expect(drawer).toBeVisible();
+    await expect(inspector).toContainText('CHECKPOINT 6 OF 12');
+    const d = (await drawer.boundingBox())!, i = (await inspector.boundingBox())!;
+    const content = (await drawer.locator('.dscroll').boundingBox())!;
+    // Docked: inside the drawer, and below its content pane, never over it.
+    expect(i.x).toBeGreaterThanOrEqual(d.x - 1);
+    expect(i.x + i.width).toBeLessThanOrEqual(d.x + d.width + 1);
+    expect(i.y + i.height).toBeLessThanOrEqual(d.y + d.height + 1);
+    expect(i.y).toBeGreaterThanOrEqual(content.y + content.height - 1);
+    expect(content.height).toBeGreaterThan(d.height * 0.45);
+    // Esc closes the inspector first, then the drawer.
+    await page.keyboard.press('Escape');
+    await expect(inspector).toBeHidden();
+    await expect(drawer).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+  });
+}
+
 test('deep links select a route and inspect a checkpoint', async ({ page }) => {
   await boot(page, '?cp=2.6&layer=rain&mm');
   const inspector = page.getByTestId('inspector');

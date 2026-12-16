@@ -157,13 +157,13 @@
   .l4 { background: repeating-linear-gradient(135deg, #881337 0 4px, #fecdd3 4px 6px, #881337 6px 10px); }
 
   /* details drawer */
-  .drawer { position: absolute; top: 0; right: 0; bottom: 0; width: var(--dw); background: var(--solid); border-left: 1px solid var(--line); z-index: 15; overflow: auto; padding: 20px 22px; box-shadow: -10px 0 30px #0004; }
+  .drawer { position: absolute; top: 0; right: 0; bottom: 0; width: var(--dw); background: var(--solid); border-left: 1px solid var(--line); z-index: 15; display: flex; flex-direction: column; box-shadow: -10px 0 30px #0004; }
+  .dscroll { flex: 1; min-height: 0; overflow: auto; padding: 20px 22px; }
   .drawer h2 { font-size: var(--fs-lead); font-weight: 750; }
   .drawer .why { margin: 10px 0 0; font-size: var(--fs-meta); line-height: 1.5; }
   .drawer .why2 { margin: 4px 0 0; font-size: var(--fs-meta); color: var(--muted); }
   .drawer-open .layers, .drawer-open .scale { visibility: hidden; }
   .drawer-open .timebar { right: calc(var(--dw) + 20px); }
-  .drawer-open .inspect { right: 20px; bottom: 20px; width: calc(var(--dw) - 40px); max-width: 420px; }
   .seggroup { display: inline-flex; }
   .seggroup button { border-radius: 0; padding: 6px 12px; white-space: nowrap; }
   .seggroup button:first-child { border-radius: 6px 0 0 6px; }
@@ -276,10 +276,11 @@
   .actions button { flex: 1; }
   .links { margin-top: 0; }
   .foot { padding: 3px 10px; font-size: 10px; }
-  .drawer { position: fixed; top: 8vh; left: 0; right: 0; bottom: 0; width: auto; border-left: 0; border-radius: 14px 14px 0 0; z-index: 40; padding: 16px 12px; }
+  .drawer { position: fixed; top: 8vh; left: 0; right: 0; bottom: 0; width: auto; border-left: 0; border-radius: 14px 14px 0 0; z-index: 40; }
+  .dscroll { padding: 16px 12px; }
   .drawer-open .layers, .drawer-open .scale { visibility: visible; }
   .drawer-open .timebar { right: 8px; }
-  .inspect, .drawer-open .inspect { position: fixed; left: 0; right: 0; bottom: 0; top: auto; width: auto; max-width: none; max-height: 46vh; border-radius: 14px 14px 0 0; z-index: 50; box-shadow: 0 -8px 30px #0006; }
+  .inspect { position: fixed; left: 0; right: 0; bottom: 0; top: auto; width: auto; max-width: none; max-height: 46vh; border-radius: 14px 14px 0 0; z-index: 50; box-shadow: 0 -8px 30px #0006; }
   .cmp { grid-template-columns: 1fr auto; grid-template-areas: 'name metrics' 'track track'; gap: 8px; }
   .cmp > :nth-child(1) { grid-area: name; }
   .cmp > :nth-child(2) { grid-area: track; }
@@ -296,4 +297,11 @@
 /* very narrow sheets: one column */
 @media (max-width: 340px) {
   .cols { grid-template-columns: 1fr; }
+}
+
+/* The inspector docked in the drawer: its bottom pane, below the drawer's own scroll area. */
+.drawer > .inspect.docked {
+  position: static; flex: none; width: auto; max-width: none; max-height: 48%; overflow: auto; margin: 0;
+  border: 0; border-top: 2px solid var(--accent); border-radius: 0; box-shadow: 0 -8px 20px #0003; backdrop-filter: none;
+  background: var(--solid); padding: 12px 22px 14px;
 }
