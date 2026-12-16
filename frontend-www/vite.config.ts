@@ -8,17 +8,22 @@ function required(env: Record<string, string>, key: string): string {
   return value;
 }
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, mode }) => {
+  const plugins = [react(), tailwindcss()];
+  // MapLibre alone is ~800 kB minified; one chunk is fine for a single-page app.
+  const build = { chunkSizeWarningLimit: 1200 };
+  // A production build needs no settings: the app calls relative /api, and whatever
+  // serves it proxies that path (see nginx.conf).
+  if (command === 'build') return { plugins, build };
+
   const env = loadEnv(mode, process.cwd(), '');
   return {
-    plugins: [react(), tailwindcss()],
-    // MapLibre alone is ~800 kB minified; one chunk is fine for a single-page app.
-    build: { chunkSizeWarningLimit: 1200 },
+    plugins,
+    build,
     server: {
       host: '127.0.0.1',
       port: Number(required(env, 'PORT')),
       strictPort: true,
-      // Same origin in dev and prod: the app calls relative /api.
       proxy: { '/api': required(env, 'API_URL') },
     },
   };

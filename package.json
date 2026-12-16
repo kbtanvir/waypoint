@@ -1,0 +1,16 @@
+{
+  "name": "waypoint",
+  "private": true,
+  "description": "Weather-aware truck routing: three routes, risk at every checkpoint's ETA, one recommendation.",
+  "license": "MIT",
+  "packageManager": "pnpm@10.18.0",
+  "scripts": {
+    "bootstrap": "node scripts/bootstrap.mjs",
+    "dev": "pnpm --parallel --filter @eg/waypoint-backend --filter @eg/waypoint-frontend-www dev",
+    "gen": "pnpm --filter @eg/waypoint-frontend-www gen",
+    "build": "pnpm --filter @eg/waypoint-frontend-www build",
+    "test": "pnpm --filter @eg/waypoint-backend test && pnpm --filter @eg/waypoint-frontend-www typecheck && pnpm --filter @eg/waypoint-frontend-www test",
+    "test:api": "TEST_API_URL=http://127.0.0.1:5250/api pnpm --filter @eg/waypoint-vitest test",
+    "test:e2e": "TEST_WWW_URL=http://127.0.0.1:3250 pnpm --filter @eg/waypoint-playwright test"
+  }
+}

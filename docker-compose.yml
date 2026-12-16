@@ -1,0 +1,33 @@
+# docker compose up --build   then open http://localhost:8080
+#
+# Runs on the offline demo providers by default: no keys needed.
+# Live data: ROUTING_PROVIDER=live WEATHER_PROVIDER=live ORS_API_KEY=... docker compose up --build
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      # The API keeps no sessions or user data; this only satisfies Django.
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-waypoint-demo-not-a-secret}
+      DJANGO_DEBUG: "false"
+      DJANGO_ALLOWED_HOSTS: backend,127.0.0.1  # nginx sends Host: backend; the healthcheck uses 127.0.0.1
+      PORT: "8000"
+      ROUTING_PROVIDER: ${ROUTING_PROVIDER:-fake}
+      WEATHER_PROVIDER: ${WEATHER_PROVIDER:-fake}
+      ORS_API_KEY: ${ORS_API_KEY:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+
+  web:
+    build:
+      context: .
+      dockerfile: frontend-www/Dockerfile
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
