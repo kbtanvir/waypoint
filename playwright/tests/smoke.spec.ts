@@ -60,6 +60,8 @@ test('deep links select a route and inspect a checkpoint', async ({ page }) => {
 
 test('the slider moves through 48 hours without a single network request', async ({ page }) => {
   await boot(page);
+  // Start counting once boot traffic (basemap tiles, fonts) has settled.
+  await page.waitForLoadState('networkidle');
   const requests: string[] = [];
   page.on('request', (r) => requests.push(r.url()));
   const slider = page.getByLabel('Forecast hour after departure');
