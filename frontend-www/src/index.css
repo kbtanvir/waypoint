@@ -77,6 +77,13 @@
   .banner { position: absolute; left: 50%; top: 20px; transform: translateX(-50%); z-index: 25; padding: 8px 14px; font-size: 13px; }
   .banner.error { border-color: var(--stop); }
   .banner.quiet { color: var(--muted); font-size: var(--fs-meta); padding: 4px 12px; }
+  /* No WebGL: a calm note where the map would be; everything else still works. */
+  .nomap { position: absolute; top: var(--s4); left: 50%; transform: translateX(-50%); z-index: 4; width: min(420px, calc(100% - 2 * var(--s3)));
+    color: var(--muted); font-size: var(--fs-meta); line-height: 1.5; text-align: center; }
+  /* The error boundary's page: never a blank screen. */
+  .crash { position: fixed; inset: 0; display: grid; place-items: center; padding: var(--s3); background: var(--bg); color: var(--ink); }
+  .crash .panel { max-width: 360px; display: grid; gap: var(--s2); }
+  .crash p { margin: 0; color: var(--muted); font-size: var(--fs-meta); }
 
   /* decision card */
   .decide { position: absolute; left: 16px; top: 16px; width: 330px; max-height: calc(100% - 92px); overflow: auto; padding: var(--s3); z-index: 5; }

@@ -14,6 +14,7 @@ import { Drawer } from './ui/Drawer';
 import { Inspector } from './ui/Inspector';
 import { LayerPanel } from './ui/LayerPanel';
 import { TimeBar } from './ui/TimeBar';
+import { hasWebGL } from './map/webgl';
 
 const LABEL_ROOM = 70;
 
@@ -76,6 +77,8 @@ export function App() {
 
   const mapEl = useRef<HTMLDivElement>(null), particlesEl = useRef<HTMLCanvasElement>(null), pillEl = useRef<HTMLDivElement>(null);
   const ctl = useRef<MapController | null>(null);
+  // Without WebGL there is no map, but the plan, the card, the drawer and the numbers all still work.
+  const [noMap, setNoMap] = useState(() => !hasWebGL());
   const firstPlan = useRef(true), framesKey = useRef(''), focusSeg = useRef(false), loadEditT0 = useRef(0);
 
   const select = useCallback((i: number) => { setSelected(i); setCp(-1); }, []);
@@ -83,13 +86,21 @@ export function App() {
 
   // ---- map ----
   useEffect(() => {
-    const c = new MapController(mapEl.current!, particlesEl.current!, pillEl.current!, {
-      onSelect: (i) => select(i),
-      onInspect: (j) => setCp(j),
-    }, !links.light);
+    if (noMap) return;
+    let c: MapController;
+    try {
+      c = new MapController(mapEl.current!, particlesEl.current!, pillEl.current!, {
+        onSelect: (i) => select(i),
+        onInspect: (j) => setCp(j),
+      }, !links.light);
+    } catch (e) {
+      console.error(e);
+      setNoMap(true);
+      return;
+    }
     ctl.current = c;
-    return () => c.map.remove();
-  }, [select, links]);
+    return () => { ctl.current = null; c.map.remove(); };
+  }, [select, links, noMap]);
 
   // ---- boot: defaults + deep links ----
   useEffect(() => {
@@ -134,7 +145,7 @@ export function App() {
 
   // ---- the heatmap frames: a second request, after the routes are on screen ----
   useEffect(() => {
-    if (!plan || !input) return;
+    if (!plan || !input || noMap) return;
     const key = `${input.origin}|${input.destination}|${plan.trip.frameStart}`;
     if (key === framesKey.current) return;
     framesKey.current = key;
@@ -158,7 +169,7 @@ export function App() {
     return () => { ac.abort(); clearTimeout(retry); };
     // The frames depend on places and the departure hour only; load and spacing never refetch them.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plan?.trip.frameStart, input?.origin, input?.destination, framesTry]);
+  }, [plan?.trip.frameStart, input?.origin, input?.destination, framesTry, noMap]);
 
   // ---- push state into the map ----
   useEffect(() => { weather?.setLoad(input?.loadLb ?? 0); }, [weather, input?.loadLb]);
@@ -249,14 +260,20 @@ export function App() {
         <div className="map" ref={mapEl} role="region" aria-label="Map of the route options over the weather field" />
         <canvas className="particles" ref={particlesEl} aria-hidden="true" />
         <div className="pill" ref={pillEl} hidden />
+        {noMap && (
+          <div className="panel nomap" role="status" data-testid="no-webgl">
+            The map needs WebGL, which is off in this browser. Turn on hardware acceleration or try another browser.
+            The route comparison below still works.
+          </div>
+        )}
 
         {plan && input && !inspectorSheet && (
           <DecisionCard plan={plan} input={input} selected={selected} drawerOpen={drawer} collapsed={collapsed} onCollapse={setCollapsed}
             onEdit={onEdit} onBack={() => select(plan.recommendation.winner)} onToggleDrawer={() => (drawer ? closeDrawer() : setDrawer(true))} />
         )}
-        <LayerPanel layer={layer} heatOn={heatOn} rainUnit={rainUnit} loadLb={input?.loadLb ?? 0}
-          onLayer={setLayer} onHeat={setHeatOn} onRainUnit={setRainUnit} />
-        {plan && (
+        {!noMap && <LayerPanel layer={layer} heatOn={heatOn} rainUnit={rainUnit} loadLb={input?.loadLb ?? 0}
+          onLayer={setLayer} onHeat={setHeatOn} onRainUnit={setRainUnit} />}
+        {plan && !noMap && (
           <TimeBar frameStartMs={Date.parse(plan.trip.frameStart)} departMs={Date.parse(plan.trip.departAt)} zone={plan.trip.origin.zone} place={plan.trip.origin.label} playing={playing} onPlaying={setPlaying} />
         )}
         {/* With the drawer open the inspector docks inside it as a bottom pane, so the two never overlap. */}

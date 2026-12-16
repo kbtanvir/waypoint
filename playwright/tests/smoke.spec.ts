@@ -297,3 +297,46 @@ test('@phone one bottom sheet at a time: the inspector takes the decision sheet\
   await expect(page.locator('#decide')).toBeVisible();
   await expect(page.getByTestId('route-name')).toHaveText('Northern');
 });
+
+/** A browser with no WebGL (hardware acceleration off, or a lost GPU): every context request returns null. */
+async function withoutWebGL(page: Page) {
+  await page.addInitScript(() => {
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) {
+      return /webgl/i.test(kind) ? null : get.call(this, kind as '2d', ...(rest as []));
+    } as typeof get;
+  });
+}
+
+async function expectWorksWithoutMap(page: Page) {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await withoutWebGL(page);
+  await page.goto('/?drawer&rules');
+  await expect(page.getByTestId('no-webgl')).toHaveText(/The map needs WebGL, which is off in this browser\./);
+  // The trip still plans: the decision card, the drawer and the numbers all render.
+  await expect(page.getByTestId('route-name')).toHaveText('Direct');
+  await expect(page.getByTestId('drive-state')).toHaveText('CAUTION');
+  const drawer = page.getByTestId('drawer');
+  await expect(drawer.getByRole('heading', { name: 'Why this route' })).toBeVisible();
+  await expect(drawer.locator('.seg[data-route="0"]').first()).toBeAttached();
+  await expect(page.getByTestId('crash')).toHaveCount(0);
+  await expect(page.locator('.maplibregl-canvas')).toHaveCount(0);
+  expect(errors).toEqual([]);
+}
+
+test('without WebGL the map steps aside and the trip still plans', async ({ page }) => {
+  await expectWorksWithoutMap(page);
+});
+
+test('@phone without WebGL the map steps aside and the trip still plans', async ({ page }) => {
+  await expectWorksWithoutMap(page);
+});
+
+test('an unexpected error shows a message and a reload, never a blank page', async ({ page }) => {
+  // A malformed plan makes rendering throw; the error boundary catches it.
+  await page.route('**/api/trips', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"trip":{}}' }));
+  await page.goto('/');
+  await expect(page.getByTestId('crash')).toContainText('Something went wrong.');
+  await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible();
+});
