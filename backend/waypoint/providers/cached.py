@@ -7,6 +7,7 @@ cached by their inputs.
 
 from __future__ import annotations
 
+import hashlib
 from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Any, Protocol
@@ -92,7 +93,9 @@ class CachedRouting:
         self.cache = cache
 
     def locate(self, origin: str, destination: str) -> tuple[Place, Place]:
-        key = f"geo:{self.name}:{origin.strip().lower()}|{destination.strip().lower()}"
+        # Place names are free text: hash them so the key is safe for any cache backend.
+        query = f"{origin.strip().lower()}|{destination.strip().lower()}"
+        key = f"geo:{self.name}:{hashlib.sha1(query.encode()).hexdigest()}"
         hit = self.cache.get_many([key]).get(key)
         if hit is not None:
             return hit
