@@ -73,6 +73,11 @@ export function DecisionCard({ plan, input, selected, drawerOpen, collapsed, onC
             </p>
           </div>
         </div>
+        {plan.routes.length < 3 && (
+          <p className="fewer" data-testid="fewer-routes">
+            <RouteIcon /><span>Only {plan.routes.length === 2 ? 'two distinct routes' : 'one route'} found for this trip.</span>
+          </p>
+        )}
         <div className="actions">
           <button className={state === 'stop' ? '' : 'primary'} onClick={() => setNote('Demo only: turn-by-turn navigation is not part of this app.')}>
             {state === 'stop' ? 'Start anyway' : 'Start this route'}

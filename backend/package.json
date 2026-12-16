@@ -4,6 +4,7 @@
   "scripts": {
     "dev": "uv run --env-file .env python manage.py dev",
     "schema": "uv run --env-file .env python manage.py spectacular --file openapi.yaml",
-    "test": "uv run pytest"
+    "test": "uv run pytest",
+    "test:live": "uv run --env-file .env pytest tests_live -q -s -p no:cacheprovider"
   }
 }

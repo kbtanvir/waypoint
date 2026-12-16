@@ -98,8 +98,9 @@
   .nw { white-space: nowrap; }
   .reason { font-size: var(--fs-body); line-height: 1.45; margin: 0 0 var(--s2); }
   .watch { font-size: var(--fs-meta); line-height: 1.45; color: var(--muted); margin: 0; }
-  .reason, .watch { display: flex; gap: var(--s2); align-items: flex-start; }
-  .reason .icon, .watch .icon { margin-top: 2px; color: var(--muted); }
+  .fewer { font-size: var(--fs-meta); color: var(--muted); margin: 0 0 var(--s2); }
+  .reason, .watch, .fewer { display: flex; gap: var(--s2); align-items: flex-start; }
+  .reason .icon, .watch .icon, .fewer .icon { margin-top: 2px; color: var(--muted); }
   .watch.has .icon { color: var(--lc); }
   .watch b { color: var(--ink); }
   .actions { display: flex; gap: var(--s2); flex-wrap: wrap; }

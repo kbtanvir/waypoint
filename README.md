@@ -24,6 +24,8 @@ result every time. Set `WEB_PORT` to use another port.
 
 Live data comes from [openrouteservice](https://openrouteservice.org) for geocoding and
 routes, and [Open-Meteo](https://open-meteo.com) for forecasts. Open-Meteo needs no key.
+openrouteservice is served from `api.heigit.org` (the old `api.openrouteservice.org` host
+returns 410 Gone); the paths are constants at the top of `backend/waypoint/providers/ors.py`.
 To use them:
 
 ```sh
@@ -46,8 +48,14 @@ required, and a missing one stops startup with its name. Nothing falls back to a
 
 ## What it does
 
-1. **Three routes.** It gets heavy-goods-vehicle alternatives from the routing API: geometry,
-   distance, duration and legs.
+1. **Three routes.** Heavy-goods-vehicle routes from the routing API: geometry, distance,
+   duration and legs. The API's own alternatives stop at 100 km, so longer trips build them:
+   the direct route, then one forced through a via-point to each side of the midpoint (18% of
+   the straight distance; further out if it only repeats a road already kept, closer in if
+   there is no road there). A variant that shares over 80% of its length with another, or
+   takes over 1.6× the direct time, is dropped, and the card then says "Only two distinct
+   routes found for this trip". Routes are named Direct, Northern/Southern (or
+   Western/Eastern), each with the highway it uses beyond the direct route.
 2. **Checkpoints.** It puts one every 10, 25 or 50 miles along each route. The ETA at a
    checkpoint adds up the routing API's leg durations up to that mile.
 3. **Weather at the ETA.** Each checkpoint uses the hourly forecast nearest its ETA. The
@@ -193,9 +201,10 @@ playwright/     browser tests against the running app
 
 | Command | What | Needs |
 |---|---|---|
-| `pnpm test` | pytest (68): rules, the recommendation, geometry, time zones, the demo scenario. Then a TypeScript typecheck and vitest (52): the same rule vectors, field sampling, ramps, zoned clock times | nothing running |
+| `pnpm test` | pytest (78): rules, the recommendation, geometry, time zones, the demo scenario, the live router's route building against a stand-in service. Then a TypeScript typecheck and vitest (55): the same rule vectors, field sampling, ramps, zoned clock times | nothing running |
 | `pnpm test:api` | vitest (25): the HTTP API (shapes, validation, the demo story, time zones, frames) | `pnpm dev` |
-| `pnpm test:e2e` | Playwright (21) on desktop and a Pixel 7 viewport, with the browser set to Tokyo time: the boot recommendation with local arrival time, live vs demo notes, a load flip, no safe route, deep links, the phone bottom sheet, its one-line peek and the inspector taking its place, map labels, tags and the truck never overlapping (three views, both viewports), the inspector docked in the drawer at two desktop sizes, 48 slider hours with zero requests, and a performance check | `pnpm dev` |
+| `pnpm test:live` | pytest against the real services, opt-in and never in CI: Chicago → Detroit and Dallas → Denver each give three routes (or an honest two), 25-mile checkpoints, Open-Meteo weather, a recommendation and 49 heatmap frames. It prints the routing calls spent (5 a trip) and the quota left | `ORS_API_KEY` in `backend/.env` |
+| `pnpm test:e2e` | Playwright (23) on desktop and a Pixel 7 viewport, with the browser set to Tokyo time: the boot recommendation with local arrival time, live vs demo notes, a load flip, no safe route, deep links, the phone bottom sheet, its one-line peek and the inspector taking its place, map labels, tags and the truck never overlapping (three views, both viewports), the note for a trip with only two routes, the inspector docked in the drawer at two desktop sizes, 48 slider hours with zero requests, and a performance check | `pnpm dev` |
 
 `TEST_GPU=1 pnpm test:e2e` runs the browser on the machine's GPU. The default is SwiftShader,
 which works anywhere but renders the map slowly.
@@ -226,8 +235,8 @@ The performance test fails if a warm slider move takes 2 ms or more (median).
 - **The demo scenario is fixed**: origin and destination only change the labels. Its routes
   are smooth curves, not real roads.
 - **No geocoding UI.** From and To are free text, sent to the routing provider's geocoder.
-- **Live routing has not been verified against openrouteservice's limits on alternative
-  routes** for long trips. The demo providers always give three.
+- **Live variants are built, not chosen.** A via-point can pull a route onto roads a
+  dispatcher would not pick; the 1.6× time cap and the overlap check drop the worst of them.
 - **Particles are a projected 2D canvas**, not a WebGL layer.
 - **"Start this route" is a placeholder.** The app is a planning aid, not navigation.
 

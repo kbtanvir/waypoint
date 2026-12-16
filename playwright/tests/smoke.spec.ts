@@ -192,6 +192,28 @@ for (const query of ['', '?layer=risk&route=1&cp=1.3', '?route=3']) {
   });
 }
 
+test('a trip with only two distinct routes says so', async ({ page }) => {
+  await page.route('**/api/trips', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    const k = body.routes.length - 1, rec = body.recommendation;
+    expect([rec.winner, rec.selected]).not.toContain(k);
+    body.routes = body.routes.slice(0, k);
+    rec.order = rec.order.filter((i: number) => i !== k);
+    rec.viable = rec.viable.filter((i: number) => i !== k);
+    if (rec.runnerUp === k) rec.runnerUp = rec.viable.find((i: number) => i !== rec.winner) ?? -1;
+    await route.fulfill({ response: res, json: body });
+  });
+  await boot(page);
+  await expect(page.getByTestId('fewer-routes')).toHaveText('Only two distinct routes found for this trip.');
+  await expect(page.locator('.tag')).toHaveCount(1);
+});
+
+test('three routes need no such note', async ({ page }) => {
+  await boot(page);
+  await expect(page.getByTestId('fewer-routes')).toHaveCount(0);
+});
+
 test('@phone one bottom sheet at a time: the inspector takes the decision sheet\'s place', async ({ page }) => {
   await boot(page, '?layer=risk&route=1&cp=1.3');
   await expect(page.getByTestId('inspector')).toBeVisible();
