@@ -14,6 +14,12 @@ import { perf } from '../app/perf';
 import type { WeatherField } from '../app/weather';
 
 const MAXP = 3000;
+/** Wind streaks still drift at this speed in calm air, so a still hour shows the field is live. */
+const WIND_FLOOR_MPH = 3;
+/** Grid cells a wind streak moves per frame for each mph (plus the floor): 20 mph creeps, 45+ races. */
+const WIND_CELLS_PER_MPH = 1 / 1200;
+/** Share of a wind trail's alpha kept each frame: higher keeps slow streaks reading as lines. */
+const WIND_TRAIL_KEEP = 0.9;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const gauss3 = () => Math.random() + Math.random() + Math.random() - 1.5;
 
@@ -107,7 +113,7 @@ export class Particles {
       const [lon, lat] = line.pointAt(Math.random());
       const x = lon + gauss3() * 3 * g.cellLon, y = lat + gauss3() * 3 * g.cellLat;
       if (sampleField(g, g.band, x, y) < 0.35) continue;
-      if (this.kind === 'wind') { this.x[i] = x; this.y[i] = y; this.life[i] = 25 + Math.random() * 35; return; }
+      if (this.kind === 'wind') { this.x[i] = x; this.y[i] = y; this.life[i] = 40 + Math.random() * 50; return; }
       const v = sampleField(g, f.snow, x, y);
       if (v >= 0.5 && Math.random() < 0.25 + (v - 0.5) / 2) { this.x[i] = x; this.y[i] = y; this.life[i] = 20 + Math.random() * 30; return; }
     }
@@ -124,7 +130,7 @@ export class Particles {
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'destination-in';
-    ctx.fillStyle = this.kind === 'wind' ? 'rgba(0,0,0,0.86)' : 'rgba(0,0,0,0.5)';
+    ctx.fillStyle = this.kind === 'wind' ? `rgba(0,0,0,${WIND_TRAIL_KEEP})` : 'rgba(0,0,0,0.5)';
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.globalCompositeOperation = 'source-over';
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -135,8 +141,8 @@ export class Particles {
         if (++this.age[i] > this.life[i]) { this.respawn(i); continue; }
         const x = this.x[i], y = this.y[i];
         const u = sampleField(g, f.u, x, y), v = sampleField(g, f.v, x, y), sp = Math.hypot(u, v);
-        // (8 + mph) / 400 grid cells a frame: calm air still drifts, gusts race.
-        const k = ((8 + sp) / (sp || 1) / 400) * dt;
+        // (floor + mph) * cells-per-mph grid cells a frame, along the wind's direction.
+        const k = ((WIND_FLOOR_MPH + sp) / (sp || 1)) * WIND_CELLS_PER_MPH * dt;
         const nx = x + u * k * g.cellLon, ny = y - v * k * g.cellLat;
         const a = map.project([x, y]), b = map.project([nx, ny]);
         const p = paths[sp < 20 ? 0 : sp < 38 ? 1 : 2];
