@@ -18,6 +18,22 @@ const HOURS = 49;
 const idle = (fn: () => void) =>
   'requestIdleCallback' in window ? requestIdleCallback(fn, { timeout: 50 }) : setTimeout(fn, 1);
 
+/** Share of each side over which the field fades out, so it never ends in a hard box edge. */
+const EDGE = 0.18;
+
+function edgeFade(g: FieldGrid): Float32Array {
+  const out = new Float32Array(g.cols * g.rows);
+  const ramp = (i: number, n: number) => {
+    const t = Math.min(1, Math.min(i, n - 1 - i) / Math.max(1, (n - 1) * EDGE));
+    return t * t * (3 - 2 * t); // smoothstep
+  };
+  for (let y = 0; y < g.rows; y++) {
+    const fy = ramp(y, g.rows);
+    for (let x = 0; x < g.cols; x++) out[y * g.cols + x] = g.near[y * g.cols + x] * fy * ramp(x, g.cols);
+  }
+  return out;
+}
+
 export class WeatherField {
   readonly grid: FieldGrid;
   readonly startMs: number;
@@ -26,6 +42,8 @@ export class WeatherField {
   private images = new Map<string, HTMLCanvasElement>();
   private generation = 0;
   private loadLb: number;
+  /** Opacity per cell: the corridor falloff (grid.near) times a fade to 0 at the grid's edge. */
+  private fade: Float32Array;
   disposed = false;
 
   constructor(res: FramesResponse, loadLb: number) {
@@ -34,6 +52,7 @@ export class WeatherField {
     this.raw = res.frames;
     this.frames = new Array(HOURS).fill(null);
     this.loadLb = loadLb;
+    this.fade = edgeFade(this.grid);
   }
 
   frame(h: number): FieldFrame {
@@ -61,7 +80,7 @@ export class WeatherField {
   }
 
   private cellImage(val: Float32Array, layer: Layer): HTMLCanvasElement {
-    const { cols, rows, n, near } = this.grid;
+    const { cols, rows, n } = this.grid, near = this.fade;
     const c = document.createElement('canvas');
     c.width = cols;
     c.height = rows;
@@ -75,7 +94,7 @@ export class WeatherField {
   }
 
   private upImage(val: Float32Array, layer: Layer): HTMLCanvasElement {
-    const { cols, rows, near } = this.grid, W = cols * UP, H = rows * UP;
+    const { cols, rows } = this.grid, near = this.fade, W = cols * UP, H = rows * UP;
     const c = document.createElement('canvas');
     c.width = W;
     c.height = H;

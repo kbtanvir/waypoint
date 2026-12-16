@@ -20,10 +20,10 @@ export const RAMPS: Record<Layer, Stop[]> = {
 };
 
 export const LAYER_INFO: Record<Layer, { name: string; icon: string; unit: string; labels: string[]; ticks: number[] }> = {
-  wind: { name: 'Wind', icon: '≋', unit: 'Wind · mph', labels: ['0', '25', '35', '45', '55+'], ticks: [0, 25, 35, 45, 55, 70] },
-  rain: { name: 'Rain', icon: '☂', unit: 'Rain · in/hr', labels: ['0', '0.10', '0.25', '0.50', '>1.00'], ticks: [0, 0.1, 0.25, 0.5, 1.0, 1.5] },
-  snow: { name: 'Snow', icon: '❄', unit: 'Snow · in/hr', labels: ['0', '0.5', '1.0', '2.0', '>3.0'], ticks: [0, 0.5, 1.0, 2.0, 3.0, 4.0] },
-  risk: { name: 'Risk', icon: '◆', unit: 'Risk at load', labels: ['Low', 'Mod', 'High', 'Sev', 'No trav'], ticks: [0, 1, 2, 3, 4, 4] },
+  wind: { name: 'Wind', icon: '≋', unit: 'mph', labels: ['0', '25', '35', '45', '55+'], ticks: [0, 25, 35, 45, 55, 70] },
+  rain: { name: 'Rain', icon: '☂', unit: 'in/hr', labels: ['0', '0.10', '0.25', '0.50', '>1.00'], ticks: [0, 0.1, 0.25, 0.5, 1.0, 1.5] },
+  snow: { name: 'Snow', icon: '❄', unit: 'in/hr', labels: ['0', '0.5', '1.0', '2.0', '>3.0'], ticks: [0, 0.5, 1.0, 2.0, 3.0, 4.0] },
+  risk: { name: 'Risk', icon: '◆', unit: '', labels: ['Low', 'Mod', 'High', 'Sev', 'No trav'], ticks: [0, 1, 2, 3, 4, 4] },
 };
 
 /** Rain legend: one chip per band colour, labelled with the band's lower bound. */

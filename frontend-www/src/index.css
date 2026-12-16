@@ -113,7 +113,10 @@
   .units button[aria-pressed='true'] { background: var(--accent); color: #fff; }
   .chips { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
   .chips div { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); }
-  .chips .note { font-size: 10px; margin-top: 4px; }
+  .ltitle { font-size: 12px; font-weight: 700; display: flex; align-items: center; gap: 4px; }
+  .ltitle small { font-weight: 500; color: var(--muted); }
+  .ltitle .about { width: 18px; height: 18px; padding: 0; border-radius: 50%; font: italic 700 11px Georgia, serif; line-height: 16px; margin-left: 2px; }
+  .legend-about { font-size: 11px; line-height: 1.4; color: var(--muted); margin: 8px 0 0; }
   .chips b { min-width: 52px; text-align: center; padding: 2px 6px; border-radius: 4px; font-size: 11px; font-variant-numeric: tabular-nums; }
   .timebar { position: absolute; left: 20px; right: 20px; bottom: 16px; display: flex; align-items: center; gap: 12px; padding: 8px 14px; z-index: 5; }
   .timebar input { flex: 1; accent-color: var(--accent); }
@@ -207,9 +210,10 @@
   .proute .when { display: block; font-size: 13px; margin-top: 4px; font-variant-numeric: tabular-nums; }
   .proute .what { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
   .drive { list-style: none; margin: 10px 0 20px; padding: 0; }
-  .drive li { display: grid; grid-template-columns: 52px 14px 1fr; gap: 10px; position: relative; padding-bottom: 16px; }
-  .drive li:not(:last-child)::after { content: ''; position: absolute; left: 68px; top: 17px; bottom: 1px; width: 2px; background: var(--line); }
-  .drive time { font-weight: 750; font-variant-numeric: tabular-nums; font-size: 14px; }
+  .drive li { display: grid; grid-template-columns: 76px 14px 1fr; gap: 10px; position: relative; padding-bottom: 16px; }
+  .drive li:not(:last-child)::after { content: ''; position: absolute; left: 92px; top: 17px; bottom: 1px; width: 2px; background: var(--line); }
+  .drive time { font-weight: 750; font-variant-numeric: tabular-nums; font-size: 14px; white-space: nowrap; }
+  .drive time small { font-size: 10px; font-weight: 600; color: var(--muted); }
   .drive i { width: 14px; height: 14px; border-radius: 50%; margin-top: 2px; background: var(--go); }
   .drive i.l2 { background: var(--caution); }
   .drive i.l3 { background: #dc2626; }

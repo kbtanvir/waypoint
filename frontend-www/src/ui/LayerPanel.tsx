@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { css, LAYER_INFO, LAYERS, mm1, RAIN_CHIPS, rampAt, type Layer } from '../core/ramps';
 import { fmtInt } from '../core/format';
 
@@ -14,6 +15,8 @@ type Props = {
 /** Layer switch and its legend. Every legend band equals a risk-rule band. */
 export function LayerPanel({ layer, heatOn, rainUnit, loadLb, onLayer, onHeat, onRainUnit }: Props) {
   const info = LAYER_INFO[layer], rain = layer === 'rain', mm = rainUnit === 'mm';
+  const [about, setAbout] = useState(false);
+  const unit = rain ? `${mm ? 'mm' : 'in'}/hr` : info.unit;
   return (
     <>
       <div className="panel layers" role="group" aria-label="Weather layer">
@@ -27,8 +30,11 @@ export function LayerPanel({ layer, heatOn, rainUnit, loadLb, onLayer, onHeat, o
       </div>
       <div className="panel scale">
         <div className="spread">
-          <div className="micro">
-            {rain ? `Rain · ${mm ? 'mm' : 'in'}/hr` : `${info.unit}${layer === 'risk' ? ` ${fmtInt(loadLb)} lb` : ''} · bands = risk rules`}
+          <div className="ltitle" data-testid="legend-title">
+            {info.name}{unit && ` (${unit})`}
+            {layer === 'risk' && <small> for {fmtInt(loadLb)} lb</small>}
+            <button className="about" aria-expanded={about} aria-controls="legend-about" aria-label="How the colours are set"
+              title="How the colours are set" onClick={() => setAbout(!about)}>i</button>
           </div>
           {rain && (
             <div className="units" role="group" aria-label="Rain units">
@@ -49,7 +55,6 @@ export function LayerPanel({ layer, heatOn, rainUnit, loadLb, onLayer, onHeat, o
                 </div>
               );
             })}
-            <div className="note">Bands = risk rules{mm ? ' · rules run on in/hr' : ''}</div>
           </div>
         ) : (
           <>
@@ -62,6 +67,12 @@ export function LayerPanel({ layer, heatOn, rainUnit, loadLb, onLayer, onHeat, o
             </div>
             <div className="steps labels">{info.labels.map((t) => <span key={t}>{t}</span>)}</div>
           </>
+        )}
+        {about && (
+          <p className="legend-about" id="legend-about">
+            Each colour band is one risk-rule band, so the colours on the map are the rules.
+            {mm && ' Rain is shown in mm/hr; the rules run on in/hr.'} The full rules are under “Why this route”.
+          </p>
         )}
       </div>
     </>
