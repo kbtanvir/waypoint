@@ -74,8 +74,13 @@ test('deep links select a route and inspect a checkpoint', async ({ page }) => {
   const inspector = page.getByTestId('inspector');
   await expect(inspector).toContainText('ROUTE 02 · CHECKPOINT 6 OF 12 · MILES 125–150');
   await expect(inspector).toContainText('forecast valid');
-  await expect(page.getByRole('button', { name: '☂ Rain' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('button', { name: 'mm/hr' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Rain layer' })).toHaveAttribute('aria-pressed', 'true');
+  // The legend is one slim row; its bands, and the units toggle, are one tap away.
+  await expect(page.getByTestId('legend-title')).toHaveText('Rain (mm/hr)');
+  await expect(page.getByRole('button', { name: 'mm/hr', exact: true })).toBeHidden();
+  await page.getByTestId('legend-title').click();
+  await expect(page.getByRole('button', { name: 'mm/hr', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('>25.4')).toBeVisible();
 });
 
 test('the slider moves through 48 hours without a single network request', async ({ page }) => {
@@ -88,7 +93,7 @@ test('the slider moves through 48 hours without a single network request', async
   await slider.focus();
   for (let i = 0; i < 48; i++) await page.keyboard.press('ArrowRight');
   await expect(page.getByTestId('clock')).toContainText('+48 h');
-  for (const layer of ['☂ Rain', '❄ Snow', '◆ Risk']) {
+  for (const layer of ['Rain layer', 'Snow layer', 'Risk layer']) {
     await page.getByRole('button', { name: layer }).click();
     await slider.focus();
     for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowLeft');
@@ -109,4 +114,30 @@ test('@phone the decision card is a bottom sheet under a full-screen map', async
   await page.getByRole('button', { name: /Chicago, IL → Detroit, MI/ }).click();
   await expect(page.getByLabel('Load weight (lb)')).toBeVisible();
   await expect(page.getByTestId('drive-state')).toHaveText('CAUTION');
+});
+
+test('@phone the sheet collapses to a one-line peek and the map takes the space', async ({ page }) => {
+  await boot(page);
+  const label = page.locator('.city', { hasText: 'Chicago, IL' });
+  const before = (await label.boundingBox())!;
+  const sheet = (await page.locator('#decide').boundingBox())!;
+
+  const handle = page.getByRole('button', { name: 'Collapse the recommendation to one line' });
+  await expect(handle).toHaveAttribute('aria-expanded', 'true');
+  await handle.click();
+  const peek = page.getByTestId('peek');
+  await expect(peek).toHaveText(/^Direct\s*CAUTION\s*Arrive 13:28 ET$/);
+  await expect(page.getByTestId('route-name')).toBeHidden();
+  const peekBox = (await page.locator('#decide').boundingBox())!;
+  expect(peekBox.height).toBeLessThan(sheet.height / 3);
+  // The map refits to the freed space: the corridor moves down into it.
+  await expect.poll(async () => (await label.boundingBox())!.y).toBeGreaterThan(before.y + 40);
+
+  // Back with the keyboard.
+  const open = page.getByRole('button', { name: 'Show the recommendation' });
+  await expect(open).toHaveAttribute('aria-expanded', 'false');
+  await open.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('route-name')).toHaveText('Direct');
+  await expect(peek).toHaveCount(0);
 });

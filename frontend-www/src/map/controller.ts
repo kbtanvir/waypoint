@@ -305,7 +305,9 @@ export class MapController {
       el.textContent = routeTag(v.routes, v.rec, i, v.selected);
       el.setAttribute('aria-label', `Select ${el.textContent}`);
       el.addEventListener('click', (e) => { e.stopPropagation(); this.cb.onSelect(i); });
-      const frac = [0.3, 0.3, 0.5][i] ?? 0.4;
+      // On a narrow map a tag a third of the way along would hang off the left edge: centre it.
+      const narrow = this.map.getContainer().clientWidth < 560;
+      const frac = narrow ? 0.5 : [0.3, 0.3, 0.5][i] ?? 0.4;
       return [new maplibregl.Marker({ element: el, offset: [0, i === top ? -26 : 26] }).setLngLat(this.lines[i].pointAt(frac)).addTo(this.map)];
     });
   }

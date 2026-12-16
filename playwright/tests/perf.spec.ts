@@ -16,7 +16,7 @@ test('@perf slider swaps stay under 2 ms once warm', async ({ page }, info) => {
 
   const slider = page.getByLabel('Forecast hour after departure');
   const swaps: Record<string, unknown> = {};
-  for (const [name, label] of [['wind', '≋ Wind'], ['rain', '☂ Rain'], ['snow', '❄ Snow'], ['risk', '◆ Risk']]) {
+  for (const [name, label] of [['wind', 'Wind layer'], ['rain', 'Rain layer'], ['snow', 'Snow layer'], ['risk', 'Risk layer']]) {
     await page.getByRole('button', { name: label }).click();
     await slider.focus();
     await page.keyboard.press('Home');
@@ -28,7 +28,7 @@ test('@perf slider swaps stay under 2 ms once warm', async ({ page }, info) => {
   }
   out.swapMs = swaps;
 
-  for (const [name, label, hour] of [['wind', '≋ Wind', 0], ['snow', '❄ Snow', 26]] as const) {
+  for (const [name, label, hour] of [['wind', 'Wind layer', 0], ['snow', 'Snow layer', 26]] as const) {
     await page.getByRole('button', { name: label }).click();
     await slider.focus();
     await page.keyboard.press('Home');

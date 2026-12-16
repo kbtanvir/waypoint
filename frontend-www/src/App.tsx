@@ -17,6 +17,11 @@ import { TimeBar } from './ui/TimeBar';
 
 const LABEL_ROOM = 70;
 
+const bottomOf = (stage: DOMRect, sel: string) => {
+  const b = document.querySelector(sel)?.getBoundingClientRect();
+  return b && b.height ? b.bottom - stage.top : 0;
+};
+
 /** The part of the map no panel covers, as fitBounds padding. */
 function freePadding(phone: boolean, drawer: boolean, numbersOpen: boolean): Padding {
   const stage = document.querySelector('.stage')!.getBoundingClientRect();
@@ -27,13 +32,11 @@ function freePadding(phone: boolean, drawer: boolean, numbersOpen: boolean): Pad
     // room for the destination's label.
     const card = document.getElementById('decide')?.getBoundingClientRect();
     const left = (card && card.width ? card.right - stage.left : 350) + 24 + LABEL_ROOM;
-    return { left, top: 24, bottom: 84, right: (drawer ? dw + 24 : 300) + LABEL_ROOM };
+    // The layer bar and the slim legend only cover a band along the top right.
+    const top = drawer ? 24 : Math.max(bottomOf(stage, '.layers'), bottomOf(stage, '.scale')) + 12;
+    return { left, top, bottom: 84, right: (drawer ? dw + 24 : 24) + LABEL_ROOM };
   }
-  const bottomOf = (sel: string) => {
-    const b = document.querySelector(sel)?.getBoundingClientRect();
-    return b && b.height ? b.bottom - stage.top : 0;
-  };
-  const top = Math.max(bottomOf('.layers'), bottomOf('.scale')) + 8;
+  const top = Math.max(bottomOf(stage, '.layers'), bottomOf(stage, '.scale')) + 8;
   const dec = document.getElementById('decide')?.getBoundingClientRect();
   const free = dec && dec.height ? dec.top - stage.top - 8 : stage.height - 64;
   return { left: 46, right: 90, top, bottom: stage.height - Math.max(free, top + 120) };
@@ -57,6 +60,7 @@ export function App() {
   const [numbersOpen, setNumbersOpen] = useState(links.rules);
   const [rulesOpen, setRulesOpen] = useState(links.rules);
   const [playing, setPlaying] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
 
@@ -222,7 +226,7 @@ export function App() {
         <div className="pill" ref={pillEl} hidden />
 
         {plan && input && (
-          <DecisionCard plan={plan} input={input} selected={selected} drawerOpen={drawer}
+          <DecisionCard plan={plan} input={input} selected={selected} drawerOpen={drawer} collapsed={collapsed} onCollapse={setCollapsed}
             onEdit={onEdit} onBack={() => select(plan.recommendation.winner)} onToggleDrawer={() => (drawer ? closeDrawer() : setDrawer(true))} />
         )}
         <LayerPanel layer={layer} heatOn={heatOn} rainUnit={rainUnit} loadLb={input?.loadLb ?? 0}

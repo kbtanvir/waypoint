@@ -8,13 +8,15 @@ type Props = {
   input: TripInputRequest;
   selected: number;
   drawerOpen: boolean;
+  collapsed: boolean;
+  onCollapse(collapsed: boolean): void;
   onEdit(patch: Partial<TripInputRequest>): void;
   onBack(): void;
   onToggleDrawer(): void;
 };
 
 /** "Which route, and is it safe to go?" Trip inputs on top, then the answer. */
-export function DecisionCard({ plan, input, selected, drawerOpen, onEdit, onBack, onToggleDrawer }: Props) {
+export function DecisionCard({ plan, input, selected, drawerOpen, collapsed, onCollapse, onEdit, onBack, onToggleDrawer }: Props) {
   const [editorOpen, setEditorOpen] = useState(false);
   const [note, setNote] = useState('');
   const route = plan.routes[selected], b = route.brief, rec = plan.recommendation;
@@ -23,40 +25,61 @@ export function DecisionCard({ plan, input, selected, drawerOpen, onEdit, onBack
   const w = b.watch, oz = plan.trip.origin.zone, dz = plan.trip.destination.zone;
   useEffect(() => setNote(''), [selected, plan]);
 
-  return (
-    <section className="panel decide" id="decide" aria-live="polite" aria-label="Recommendation">
-      <button className="tripsum" aria-expanded={editorOpen} aria-controls="editor" onClick={() => setEditorOpen(!editorOpen)}>
-        <b>{plan.trip.origin.label} → {plan.trip.destination.label}</b>
-        <span>{fmtDepart(departMs, oz)} · {fmtInt(input.loadLb)} lb · Change</span>
-      </button>
-      <TripEditor input={input} zone={oz} fake={plan.meta.routing === 'fake'} open={editorOpen} onEdit={onEdit} onDone={() => setEditorOpen(false)} />
+  const arrive = clockZ(departMs + route.durationMin * 60e3, dz, departMs);
 
-      <div className="micro" data-testid="status">{STATUS_TEXT[b.status]}</div>
-      <div className="rname" data-testid="route-name">{route.name}</div>
-      <small>{routeNo(selected)} · via {route.via} · {route.miles} mi</small>
-      <div><span className={`state ${state}`} data-testid="drive-state">{STATES[state]}</span></div>
-      <div className="arrive">
-        <span className="num">Arrive {clockZ(departMs + route.durationMin * 60e3, dz, departMs)}</span>
-        <small>{duration(route.durationMin)}</small>
-      </div>
-      <p className="reason" data-testid="reason">{b.reason}</p>
-      <p className="watch">
-        {w ? (
-          <>
-            <b>{w.level === 4 ? 'No Travel' : 'Watch'}:</b> {w.hazard} · mi {w.fromMile}–{w.toMile} · {clockSpan(Date.parse(w.fromAt), zoneAtMile(route, w.fromMile, dz), Date.parse(w.toAt), zoneAtMile(route, w.toMile, dz), departMs)}
-          </>
-        ) : 'No High-risk stretch at your ETAs.'}
-      </p>
-      <div className="actions">
-        <button className={state === 'stop' ? '' : 'primary'} onClick={() => setNote('Demo only: turn-by-turn navigation is not part of this app.')}>
-          {state === 'stop' ? 'Start anyway' : 'Start this route'}
+  return (
+    <section className={`panel decide${collapsed ? ' collapsed' : ''}`} id="decide" aria-live="polite" aria-label="Recommendation">
+      <button className="grab" aria-expanded={!collapsed} aria-controls="decide-body"
+        aria-label={collapsed ? 'Show the recommendation' : 'Collapse the recommendation to one line'} onClick={() => onCollapse(!collapsed)}>
+        <span aria-hidden="true">{collapsed ? '▴' : '▾'}</span>
+      </button>
+      {collapsed && (
+        <button className="peek" data-testid="peek" onClick={() => onCollapse(false)}>
+          <b>{route.name}</b>
+          <span className={`state ${state}`}>{STATES[state]}</span>
+          <span className="peek-arrive">Arrive {arrive}</span>
         </button>
+      )}
+      <div className="dbody" id="decide-body" hidden={collapsed}>
+        <button className="tripsum" aria-expanded={editorOpen} aria-controls="editor" onClick={() => setEditorOpen(!editorOpen)}>
+          <b>{plan.trip.origin.label} → {plan.trip.destination.label}</b>
+          <span>{fmtDepart(departMs, oz)} · {fmtInt(input.loadLb)} lb · Change</span>
+        </button>
+        <TripEditor input={input} zone={oz} fake={plan.meta.routing === 'fake'} open={editorOpen} onEdit={onEdit} onDone={() => setEditorOpen(false)} />
+
+        <div className="micro" data-testid="status">{STATUS_TEXT[b.status]}</div>
+        <div className="namerow">
+          <h2 className="rname" data-testid="route-name">{route.name}</h2>
+          <span className={`state ${state}`} data-testid="drive-state">{STATES[state]}</span>
+        </div>
+        <div className="cols">
+          <div className="col-a">
+            <div className="arrive"><span className="num">Arrive {arrive}</span></div>
+            <small className="meta">{duration(route.durationMin)} · {route.miles} mi</small>
+            <small className="meta">{routeNo(selected)} · via {route.via}</small>
+          </div>
+          <div className="col-b">
+            <p className="reason" data-testid="reason">{b.reason}</p>
+            <p className="watch">
+              {w ? (
+                <>
+                  <b>{w.level === 4 ? 'No Travel' : 'Watch'}:</b> <span className="nw">{w.hazard}</span> · <span className="nw">mi {w.fromMile}–{w.toMile}</span> · <span className="nw">{clockSpan(Date.parse(w.fromAt), zoneAtMile(route, w.fromMile, dz), Date.parse(w.toAt), zoneAtMile(route, w.toMile, dz), departMs)}</span>
+                </>
+              ) : 'No High-risk stretch at your ETAs.'}
+            </p>
+          </div>
+        </div>
+        <div className="actions">
+          <button className={state === 'stop' ? '' : 'primary'} onClick={() => setNote('Demo only: turn-by-turn navigation is not part of this app.')}>
+            {state === 'stop' ? 'Start anyway' : 'Start this route'}
+          </button>
+        </div>
+        <div className="spread links">
+          <button className="linkish" id="why" aria-expanded={drawerOpen} aria-controls="drawer" onClick={onToggleDrawer}>Why this route · details ›</button>
+          {rec.winner >= 0 && selected !== rec.winner && <button className="linkish" onClick={onBack}>← Recommended</button>}
+        </div>
+        <div className="note" role="status">{note}</div>
       </div>
-      <div className="spread">
-        <button className="linkish" id="why" aria-expanded={drawerOpen} aria-controls="drawer" onClick={onToggleDrawer}>Why this route · details ›</button>
-        {rec.winner >= 0 && selected !== rec.winner && <button className="linkish" onClick={onBack}>← Recommended</button>}
-      </div>
-      <div className="note" role="status">{note}</div>
     </section>
   );
 }
