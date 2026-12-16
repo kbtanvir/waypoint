@@ -1,12 +1,52 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from django.conf import settings
 from drf_spectacular.utils import extend_schema
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from waypoint.serializers import HealthSerializer
+from waypoint import providers
+from waypoint.planner import Trip, build_frames, plan_trip
+from waypoint.providers.base import NotFound, ProviderError
+from waypoint.providers.fake import scenario_epoch
+from waypoint.serializers import (
+    ErrorSerializer,
+    FramesResponseSerializer,
+    HealthSerializer,
+    TripDefaultsSerializer,
+    TripInputSerializer,
+    TripResponseSerializer,
+)
+
+ERRORS = {400: ErrorSerializer, 404: ErrorSerializer, 502: ErrorSerializer}
+
+
+def _meta(weather_fetched: int) -> dict:
+    return {
+        "routing": settings.ROUTING_PROVIDER,
+        "weather": settings.WEATHER_PROVIDER,
+        "weatherFetched": weather_fetched,
+    }
+
+
+def _read_trip(request: Request) -> Trip | Response:
+    req = TripInputSerializer(data=request.data)
+    if not req.is_valid():
+        return Response({"detail": "Invalid trip.", "errors": req.errors}, status=400)
+    d = req.validated_data
+    return Trip(d["origin"], d["destination"], d["departAt"], d["loadLb"], int(d["spacingMi"]))
+
+
+def _upstream(fn):
+    try:
+        return fn()
+    except NotFound as e:
+        return Response({"detail": str(e)}, status=404)
+    except ProviderError as e:
+        return Response({"detail": str(e)}, status=502)
 
 
 class HealthView(APIView):
@@ -17,3 +57,74 @@ class HealthView(APIView):
                 {"status": "ok", "routing": settings.ROUTING_PROVIDER, "weather": settings.WEATHER_PROVIDER}
             ).data
         )
+
+
+class TripDefaultsView(APIView):
+    @extend_schema(operation_id="tripDefaults", responses={200: TripDefaultsSerializer})
+    def get(self, request: Request) -> Response:
+        data = {
+            "origin": "Chicago, IL",
+            "destination": "Detroit, MI",
+            "departAt": scenario_epoch(datetime.now(timezone.utc)),
+            "loadLb": 35_000,
+            "spacingMi": 25,
+        }
+        return Response(TripDefaultsSerializer(data).data)
+
+
+class TripView(APIView):
+    @extend_schema(
+        operation_id="planTrip",
+        request=TripInputSerializer,
+        responses={200: TripResponseSerializer, **ERRORS},
+    )
+    def post(self, request: Request) -> Response:
+        trip = _read_trip(request)
+        if isinstance(trip, Response):
+            return trip
+        return _upstream(lambda: self._plan(trip))
+
+    @staticmethod
+    def _plan(trip: Trip) -> Response:
+        weather = providers.weather()
+        p = plan_trip(trip, providers.routing(), weather)
+        rec = p.recommendation
+        body = {
+            "trip": {"origin": p.origin, "destination": p.destination, "trip": p.trip},
+            "routes": [
+                {"route": plan.route, "checkpoints": plan.checkpoints, "summary": plan.summary, "brief": brief}
+                for plan, brief in zip(p.plans, p.briefs)
+            ],
+            "recommendation": {
+                "order": rec.order,
+                "viable": rec.viable,
+                "winner": rec.winner,
+                "runner_up": rec.runner_up,
+                "deciding_criterion": rec.deciding_criterion,
+                "selected": rec.selected,
+                "why": p.why,
+                "excluded": p.excluded,
+            },
+            "meta": _meta(p.weather_fetched),
+        }
+        return Response(TripResponseSerializer(body).data)
+
+
+class FramesView(APIView):
+    @extend_schema(
+        operation_id="tripFrames",
+        request=TripInputSerializer,
+        responses={200: FramesResponseSerializer, **ERRORS},
+    )
+    def post(self, request: Request) -> Response:
+        trip = _read_trip(request)
+        if isinstance(trip, Response):
+            return trip
+        return _upstream(lambda: self._frames(trip))
+
+    @staticmethod
+    def _frames(trip: Trip) -> Response:
+        weather = providers.weather()
+        f = build_frames(trip, providers.routing(), weather)
+        body = {"grid": f.grid, "start": f.start, "frames": f.frames, "meta": _meta(f.weather_fetched)}
+        return Response(FramesResponseSerializer(body).data)
