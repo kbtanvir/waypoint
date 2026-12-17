@@ -109,6 +109,26 @@ describe('POST /trips: route and checkpoint shape', () => {
   });
 });
 
+describe('POST /trips: the demo switch', () => {
+  it('demo: true replays the scripted storm and reports the simulated sources', async () => {
+    const { status, body } = await plan({ demo: true });
+    expect(status).toBe(200);
+    expect(body.meta).toMatchObject({ routing: 'fake', weather: 'fake' });
+    expect(body.routes.map((r: any) => r.name)).toEqual(['Northern', 'Direct', 'Southern']);
+    expect(body.recommendation).toMatchObject({ winner: DIRECT, decidingCriterion: 'high_mi' });
+    expect(body.routes[DIRECT].brief.reason).toBe('Avoids the 53 mph gusts on the Northern route (lakeshore).');
+    const frames = await post('/trips/frames', await demoTrip({ demo: true }));
+    expect(frames.status).toBe(200);
+    expect(frames.body.meta.weather).toBe('fake');
+  });
+
+  it('demo must be a boolean', async () => {
+    const { status, body } = await plan({ demo: 'storm' as any });
+    expect(status).toBe(400);
+    expect(body.errors).toHaveProperty('demo');
+  });
+});
+
 describe('POST /trips: validation', () => {
   it.each([
     ['spacing not 10/25/50', { spacingMi: 20 }, 'spacingMi'],

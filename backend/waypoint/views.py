@@ -24,20 +24,21 @@ from waypoint.serializers import (
 ERRORS = {400: ErrorSerializer, 404: ErrorSerializer, 502: ErrorSerializer}
 
 
-def _meta(weather_fetched: int) -> dict:
+def _meta(weather_fetched: int, demo: bool) -> dict:
+    """The sources this response actually came from: a demo request reports the fakes."""
     return {
-        "routing": settings.ROUTING_PROVIDER,
-        "weather": settings.WEATHER_PROVIDER,
+        "routing": providers.routing_name(demo),
+        "weather": providers.weather_name(demo),
         "weatherFetched": weather_fetched,
     }
 
 
-def _read_trip(request: Request) -> Trip | Response:
+def _read_trip(request: Request) -> tuple[Trip, bool] | Response:
     req = TripInputSerializer(data=request.data)
     if not req.is_valid():
         return Response({"detail": "Invalid trip.", "errors": req.errors}, status=400)
     d = req.validated_data
-    return Trip(d["origin"], d["destination"], d["departAt"], d["loadLb"], int(d["spacingMi"]))
+    return Trip(d["origin"], d["destination"], d["departAt"], d["loadLb"], int(d["spacingMi"])), d["demo"]
 
 
 def _upstream(fn):
@@ -79,15 +80,15 @@ class TripView(APIView):
         responses={200: TripResponseSerializer, **ERRORS},
     )
     def post(self, request: Request) -> Response:
-        trip = _read_trip(request)
-        if isinstance(trip, Response):
-            return trip
-        return _upstream(lambda: self._plan(trip))
+        read = _read_trip(request)
+        if isinstance(read, Response):
+            return read
+        return _upstream(lambda: self._plan(*read))
 
     @staticmethod
-    def _plan(trip: Trip) -> Response:
-        weather = providers.weather()
-        p = plan_trip(trip, providers.routing(), weather)
+    def _plan(trip: Trip, demo: bool) -> Response:
+        weather = providers.weather(demo)
+        p = plan_trip(trip, providers.routing(demo), weather)
         rec = p.recommendation
         body = {
             "trip": {"origin": p.origin, "destination": p.destination, "trip": p.trip},
@@ -105,7 +106,7 @@ class TripView(APIView):
                 "why": p.why,
                 "excluded": p.excluded,
             },
-            "meta": _meta(p.weather_fetched),
+            "meta": _meta(p.weather_fetched, demo),
         }
         return Response(TripResponseSerializer(body).data)
 
@@ -117,14 +118,14 @@ class FramesView(APIView):
         responses={200: FramesResponseSerializer, **ERRORS},
     )
     def post(self, request: Request) -> Response:
-        trip = _read_trip(request)
-        if isinstance(trip, Response):
-            return trip
-        return _upstream(lambda: self._frames(trip))
+        read = _read_trip(request)
+        if isinstance(read, Response):
+            return read
+        return _upstream(lambda: self._frames(*read))
 
     @staticmethod
-    def _frames(trip: Trip) -> Response:
-        weather = providers.weather()
-        f = build_frames(trip, providers.routing(), weather)
-        body = {"grid": f.grid, "start": f.start, "frames": f.frames, "meta": _meta(f.weather_fetched)}
+    def _frames(trip: Trip, demo: bool) -> Response:
+        weather = providers.weather(demo)
+        f = build_frames(trip, providers.routing(demo), weather)
+        body = {"grid": f.grid, "start": f.start, "frames": f.frames, "meta": _meta(f.weather_fetched, demo)}
         return Response(FramesResponseSerializer(body).data)

@@ -340,3 +340,64 @@ test('an unexpected error shows a message and a reload, never a blank page', asy
   await expect(page.getByTestId('crash')).toContainText('Something went wrong.');
   await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible();
 });
+
+/**
+ * The demo storm on a server running live. The test backend runs on the fakes, so health is made to
+ * say "live", and a non-demo trip is sent to a calm hour of the same simulation and labelled live:
+ * the real backend answers every request, only the "live" label is borrowed.
+ */
+async function asLiveServer(page: Page) {
+  await page.route('**/api/health', (route) =>
+    route.fulfill({ json: { status: 'ok', routing: 'live', weather: 'live' } }));
+  for (const path of ['**/api/trips', '**/api/trips/frames']) {
+    await page.route(path, async (route) => {
+      const body = route.request().postDataJSON();
+      if (body.demo) return route.continue();
+      const calm = { ...body, departAt: new Date(Date.parse(body.departAt) + 12 * 3600e3).toISOString() };
+      const res = await route.fetch({ postData: JSON.stringify(calm) });
+      const json = await res.json();
+      json.meta = { ...json.meta, routing: 'live', weather: 'live' };
+      await route.fulfill({ response: res, json });
+    });
+  }
+}
+
+test('on a live server, a calm trip suggests the demo storm, and the storm flips the pick', async ({ page }) => {
+  await asLiveServer(page);
+  await page.goto('/');
+  await expect(page.getByTestId('route-name')).toHaveText('Northern');
+  await expect(page.getByTestId('drive-state')).toHaveText('GO');
+  await expect(page.getByTestId('sources')).toHaveText('Forecast: Open-Meteo · Routing: openrouteservice · ');
+  const hint = page.getByTestId('calm-hint');
+  await expect(hint).toHaveText('Calm weather on this trip. Try the demo storm to see how risk changes the pick.');
+  await expect(page.getByText('Demo data: from and to only change the labels.')).toHaveCount(0);
+
+  await hint.getByRole('button', { name: 'Try the demo storm' }).click();
+  await expect(page.getByTestId('route-name')).toHaveText('Direct');
+  await expect(page.getByTestId('drive-state')).toHaveText('CAUTION');
+  await expect(page.getByTestId('demo-toggle')).toBeChecked();
+  await expect(hint).toHaveCount(0);
+  await expect(page.getByTestId('sources')).toHaveText('Simulated weather · Demo routes · ');
+  await expect(page.getByText('Demo data: from and to only change the labels.')).toBeVisible();
+
+  // And back: the toggle off returns the live, calm pick.
+  await page.getByTestId('demo-toggle').click();
+  await expect(page.getByTestId('route-name')).toHaveText('Northern');
+  await expect(page.getByTestId('calm-hint')).toBeVisible();
+  await page.unrouteAll({ behavior: 'ignoreErrors' }); // a heatmap fetch may still be in flight
+});
+
+test('the ?demo deep link opens straight into the demo storm on a live server', async ({ page }) => {
+  await asLiveServer(page);
+  await page.goto('/?demo');
+  await expect(page.getByTestId('route-name')).toHaveText('Direct');
+  await expect(page.getByTestId('demo-toggle')).toBeChecked();
+  await expect(page.getByTestId('sources')).toHaveText('Simulated weather · Demo routes · ');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('on a server already running the fakes there is no demo switch to offer', async ({ page }) => {
+  await boot(page);
+  await expect(page.getByTestId('demo-toggle')).toHaveCount(0);
+  await expect(page.getByTestId('calm-hint')).toHaveCount(0);
+});

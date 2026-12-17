@@ -24,6 +24,10 @@ class TripInputSerializer(s.Serializer):
     departAt = s.DateTimeField(help_text="Departure, ISO 8601 with offset")
     loadLb = s.IntegerField(min_value=0, max_value=200_000)
     spacingMi = s.ChoiceField(choices=[10, 25, 50])
+    demo = s.BooleanField(
+        default=False,
+        help_text="Replay the scripted demo storm (simulated routes and weather) instead of the live sources",
+    )
 
     def validate_departAt(self, value: datetime) -> datetime:
         now = datetime.now(timezone.utc)

@@ -1,4 +1,4 @@
-/** Deep links: ?load ?spacing ?dep ?h ?layer ?route ?cp ?drawer ?rules ?light ?mm */
+/** Deep links: ?load ?spacing ?dep ?h ?layer ?route ?cp ?drawer ?rules ?light ?mm ?demo */
 
 import type { Layer } from '../core/ramps';
 import { LAYERS } from '../core/ramps';
@@ -14,6 +14,8 @@ export type DeepLinks = {
   drawer: boolean;
   rules: boolean;
   light: boolean;
+  /** Replay the scripted demo storm, even on a server running live. */
+  demo: boolean;
   mm: boolean;
 };
 
@@ -41,6 +43,7 @@ export function readDeepLinks(search: string): DeepLinks {
     drawer: q.has('drawer'),
     rules: q.has('rules'),
     light: q.has('light'),
+    demo: q.has('demo'),
     mm: q.has('mm'),
   };
 }

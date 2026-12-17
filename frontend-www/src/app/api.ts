@@ -1,10 +1,12 @@
 /** Thin wrappers over the generated client: unwrap the data or throw the server's message. */
 
 import {
+  health,
   planTrip,
   tripDefaults,
   tripFrames,
   type FramesResponse,
+  type Health,
   type TripDefaults,
   type TripInputRequest,
   type TripResponse,
@@ -21,6 +23,7 @@ function unwrap<T>(res: Result<T>): T {
   throw new ApiError((detail.detail ?? `Request failed (${res.status}).`) + fields);
 }
 
+export const fetchHealth = async (): Promise<Health> => unwrap<Health>(await health());
 export const fetchDefaults = async (): Promise<TripDefaults> => unwrap<TripDefaults>(await tripDefaults());
 export const fetchPlan = async (trip: TripInputRequest, signal?: AbortSignal): Promise<TripResponse> =>
   unwrap<TripResponse>(await planTrip(trip, { signal }));

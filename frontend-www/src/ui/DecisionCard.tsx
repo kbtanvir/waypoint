@@ -9,6 +9,8 @@ type Props = {
   plan: TripResponse;
   input: TripInputRequest;
   selected: number;
+  /** The server runs live, so the scripted demo storm is a real choice. */
+  demoAvailable: boolean;
   drawerOpen: boolean;
   collapsed: boolean;
   onCollapse(collapsed: boolean): void;
@@ -18,7 +20,7 @@ type Props = {
 };
 
 /** "Which route, and is it safe to go?" Trip inputs on top, then the answer. */
-export function DecisionCard({ plan, input, selected, drawerOpen, collapsed, onCollapse, onEdit, onBack, onToggleDrawer }: Props) {
+export function DecisionCard({ plan, input, selected, demoAvailable, drawerOpen, collapsed, onCollapse, onEdit, onBack, onToggleDrawer }: Props) {
   const [editorOpen, setEditorOpen] = useState(false);
   const [note, setNote] = useState('');
   const route = plan.routes[selected], b = route.brief, rec = plan.recommendation;
@@ -47,7 +49,7 @@ export function DecisionCard({ plan, input, selected, drawerOpen, collapsed, onC
           <b>{plan.trip.origin.label} → {plan.trip.destination.label}</b>
           <span>{fmtDepart(departMs, oz)} · {fmtInt(input.loadLb)} lb · Change</span>
         </button>
-        <TripEditor input={input} zone={oz} fake={plan.meta.routing === 'fake'} open={editorOpen} onEdit={onEdit} onDone={() => setEditorOpen(false)} />
+        <TripEditor input={input} zone={oz} fake={plan.meta.routing === 'fake'} demoAvailable={demoAvailable} open={editorOpen} onEdit={onEdit} onDone={() => setEditorOpen(false)} />
 
         <div className="micro" data-testid="status">{STATUS_TEXT[b.status]}</div>
         <div className={`namerow ${state}`}>
@@ -78,6 +80,11 @@ export function DecisionCard({ plan, input, selected, drawerOpen, collapsed, onC
             <RouteIcon /><span>Only {plan.routes.length === 2 ? 'two distinct routes' : 'one route'} found for this trip.</span>
           </p>
         )}
+        {demoAvailable && !input.demo && plan.routes.every((r) => r.brief.state === 'go') && (
+          <p className="fewer calm" data-testid="calm-hint">
+            <CheckIcon /><span>Calm weather on this trip. <button className="linkish inline" onClick={() => onEdit({ demo: true })}>Try the demo storm</button> to see how risk changes the pick.</span>
+          </p>
+        )}
         <div className="actions">
           <button className={state === 'stop' ? '' : 'primary'} onClick={() => setNote('Demo only: turn-by-turn navigation is not part of this app.')}>
             {state === 'stop' ? 'Start anyway' : 'Start this route'}
@@ -94,8 +101,8 @@ export function DecisionCard({ plan, input, selected, drawerOpen, collapsed, onC
 }
 
 /** Edits apply as you type: load and departure after a short pause, places when you leave the field. */
-function TripEditor({ input, zone, fake, open, onEdit, onDone }: {
-  input: TripInputRequest; zone: string; fake: boolean; open: boolean; onEdit(p: Partial<TripInputRequest>): void; onDone(): void;
+function TripEditor({ input, zone, fake, demoAvailable, open, onEdit, onDone }: {
+  input: TripInputRequest; zone: string; fake: boolean; demoAvailable: boolean; open: boolean; onEdit(p: Partial<TripInputRequest>): void; onDone(): void;
 }) {
   const [origin, setOrigin] = useState(input.origin);
   const [dest, setDest] = useState(input.destination);
@@ -133,6 +140,12 @@ function TripEditor({ input, zone, fake, open, onEdit, onDone }: {
           later(() => (e.target.value !== '' && Number.isFinite(lb) && lb >= 0 ? { loadLb: Math.round(lb) } : null));
         }} /></label>
       </div>
+      {demoAvailable && (
+        <label className="switch">
+          <input type="checkbox" role="switch" data-testid="demo-toggle" checked={!!input.demo} onChange={(e) => onEdit({ demo: e.target.checked })} />
+          <span>Demo storm <small>scripted routes and weather</small></span>
+        </label>
+      )}
       {fake && <small>Demo data: from and to only change the labels.</small>}
       <button className="primary done" onClick={() => { commitPlaces(); onDone(); }}>Done</button>
     </div>

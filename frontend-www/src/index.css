@@ -122,6 +122,14 @@
   .editor { padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
   .editor .micro { margin-bottom: 8px; }
   .editor > small { display: block; margin-top: 8px; }
+  /* The demo switch: a checkbox drawn as a small track and knob, in the accent when on. */
+  .switch { display: flex; align-items: center; gap: var(--s2); margin-top: 10px; cursor: pointer; font-weight: 650; }
+  .switch small { font-weight: 400; color: var(--muted); font-size: var(--fs-meta); }
+  .switch input { appearance: none; flex: none; width: 30px; height: 18px; margin: 0; border-radius: 9px; background: var(--line); position: relative; cursor: pointer; transition: background 0.15s; }
+  .switch input::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--solid); transition: transform 0.15s; }
+  .switch input:checked { background: var(--accent); }
+  .switch input:checked::after { transform: translateX(12px); }
+  .linkish.inline { padding: 0; font-size: inherit; }
   .editor .done { display: none; width: 100%; margin-top: 10px; }
   .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .fields label:nth-child(n + 3) { grid-column: 1 / -1; }

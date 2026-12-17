@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { TripInputRequest, TripResponse } from './api/generated/waypoint';
-import { ApiError, fetchDefaults, fetchFrames, fetchPlan } from './app/api';
+import { ApiError, fetchDefaults, fetchFrames, fetchHealth, fetchPlan } from './app/api';
 import { readDeepLinks } from './app/deeplinks';
 import { PHONE_QUERY, useMedia } from './app/hooks';
 import { perf } from './app/perf';
@@ -77,6 +77,8 @@ export function App() {
 
   const mapEl = useRef<HTMLDivElement>(null), particlesEl = useRef<HTMLCanvasElement>(null), pillEl = useRef<HTMLDivElement>(null);
   const ctl = useRef<MapController | null>(null);
+  // The demo storm is offered only when the server runs on live sources: on the fakes it is already the demo.
+  const [serverLive, setServerLive] = useState(false);
   // Without WebGL there is no map, but the plan, the card, the drawer and the numbers all still work.
   const [noMap, setNoMap] = useState(() => !hasWebGL());
   const firstPlan = useRef(true), framesKey = useRef(''), focusSeg = useRef(false), loadEditT0 = useRef(0);
@@ -105,6 +107,7 @@ export function App() {
   // ---- boot: defaults + deep links ----
   useEffect(() => {
     hourStore.set(Math.max(0, Math.min(48, Math.round(links.hour ?? 0))));
+    fetchHealth().then((h) => setServerLive(h.routing === 'live' || h.weather === 'live'), () => {});
     fetchDefaults().then((d) => {
       setInput({
         origin: d.origin,
@@ -112,6 +115,7 @@ export function App() {
         departAt: new Date(Date.parse(d.departAt) + (links.dep ?? 0) * HOUR_MS).toISOString(),
         loadLb: links.load ?? d.loadLb,
         spacingMi: links.spacing ?? (d.spacingMi as 10 | 25 | 50),
+        ...(links.demo ? { demo: true } : {}),
       });
     }, (e) => { setError(describe(e)); setBusy(false); });
   }, [links]);
@@ -146,7 +150,7 @@ export function App() {
   // ---- the heatmap frames: a second request, after the routes are on screen ----
   useEffect(() => {
     if (!plan || !input || noMap) return;
-    const key = `${input.origin}|${input.destination}|${plan.trip.frameStart}`;
+    const key = `${input.origin}|${input.destination}|${plan.trip.frameStart}|${input.demo ? 'demo' : ''}`;
     if (key === framesKey.current) return;
     framesKey.current = key;
     const ac = new AbortController(), t0 = performance.now();
@@ -169,7 +173,7 @@ export function App() {
     return () => { ac.abort(); clearTimeout(retry); };
     // The frames depend on places and the departure hour only; load and spacing never refetch them.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plan?.trip.frameStart, input?.origin, input?.destination, framesTry, noMap]);
+  }, [plan?.trip.frameStart, input?.origin, input?.destination, input?.demo, framesTry, noMap]);
 
   // ---- push state into the map ----
   useEffect(() => { weather?.setLoad(input?.loadLb ?? 0); }, [weather, input?.loadLb]);
@@ -268,7 +272,7 @@ export function App() {
         )}
 
         {plan && input && !inspectorSheet && (
-          <DecisionCard plan={plan} input={input} selected={selected} drawerOpen={drawer} collapsed={collapsed} onCollapse={setCollapsed}
+          <DecisionCard plan={plan} input={input} selected={selected} demoAvailable={serverLive} drawerOpen={drawer} collapsed={collapsed} onCollapse={setCollapsed}
             onEdit={onEdit} onBack={() => select(plan.recommendation.winner)} onToggleDrawer={() => (drawer ? closeDrawer() : setDrawer(true))} />
         )}
         {!noMap && <LayerPanel layer={layer} heatOn={heatOn} rainUnit={rainUnit} loadLb={input?.loadLb ?? 0}

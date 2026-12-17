@@ -373,6 +373,8 @@ export interface TripInputRequest {
      */
   loadLb: number;
   spacingMi: SpacingMiEnum;
+  /** Replay the scripted demo storm (simulated routes and weather) instead of the live sources */
+  demo?: boolean;
 }
 
 export interface TripResponse {

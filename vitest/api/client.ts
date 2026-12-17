@@ -24,6 +24,7 @@ export type TripInput = {
   departAt: string;
   loadLb: number;
   spacingMi: number;
+  demo?: boolean;
 };
 
 /** The demo trip, optionally shifted: `departH` hours after the default departure. */

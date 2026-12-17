@@ -1,4 +1,8 @@
-"""Provider selection. ROUTING_PROVIDER and WEATHER_PROVIDER are each `live` or `fake`."""
+"""Provider selection. ROUTING_PROVIDER and WEATHER_PROVIDER are each `live` or `fake`.
+
+A request may ask for the demo (`demo=True`): it then gets the fake providers whatever the
+settings say. The fakes need no keys, and their cache keys are namespaced apart from live ones.
+"""
 
 from __future__ import annotations
 
@@ -25,17 +29,25 @@ def _live_weather():
     return OpenMeteoWeather()
 
 
-def routing() -> CachedRouting:
-    if settings.ROUTING_PROVIDER == "live":
+def routing_name(demo: bool = False) -> str:
+    return "fake" if demo else settings.ROUTING_PROVIDER
+
+
+def weather_name(demo: bool = False) -> str:
+    return "fake" if demo else settings.WEATHER_PROVIDER
+
+
+def routing(demo: bool = False) -> CachedRouting:
+    if routing_name(demo) == "live":
         return CachedRouting(_live_routing(), django_cache)
     from .fake import FakeRouting
 
     return CachedRouting(FakeRouting(), django_cache)
 
 
-def weather() -> CachedWeather:
+def weather(demo: bool = False) -> CachedWeather:
     """A fresh wrapper per request, so its `fetched` count belongs to that request."""
-    if settings.WEATHER_PROVIDER == "live":
+    if weather_name(demo) == "live":
         return CachedWeather(_live_weather(), django_cache)
     from .fake import FakeWeather
 
