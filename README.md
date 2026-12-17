@@ -1,5 +1,9 @@
 # Waypoint
 
+**Live: <https://waypoint.kbtanvir.dev>**. The hosted app uses live openrouteservice routes
+and Open-Meteo forecasts, with a **Demo storm** switch in the trip form for the scripted
+scenario.
+
 Weather-aware truck routing. Give it an origin, a destination, a departure time and a load
 weight. It finds three routes, checks the weather at every checkpoint at the time the truck
 will be there, rates the risk with the rules below and recommends one route. All of it is on
@@ -117,6 +121,8 @@ example "0 severe mi on both; ties broken on high miles (50 mi vs 100 mi on Rout
 
 ### Try this (demo providers)
 
+On the hosted app, turn on **Demo storm** (or open it with `?demo`) first.
+
 | Change | What happens |
 |---|---|
 | Default (tomorrow 08:00, 35,000 lb) | Northern crosses a lakeshore gust cell: Not recommended, 50 mi No Travel. Direct wins on High miles (50 vs 100). |
@@ -140,6 +146,7 @@ example "0 severe mi on both; ties broken on high miles (50 mi vs 100 mi on Rout
 | `?rules` | Opens the rules note |
 | `?light` | Light theme |
 | `?mm` | Rain in mm/hr |
+| `?demo` | Demo storm on, on a server running live sources |
 
 ## Architecture
 
@@ -171,6 +178,13 @@ playwright/     browser tests against the running app
 - **Provider switch.** `ROUTING_PROVIDER` and `WEATHER_PROVIDER` are each `live` or `fake`.
   The fake providers implement the same interfaces as the live ones. The tests run on fake,
   so they need no network and no key.
+- **Demo per request.** `POST /api/trips` and `POST /api/trips/frames` take an optional
+  `demo` (boolean, default `false`). With `demo: true` the request is served by the fake
+  providers whatever the server is configured with, so a live server can still replay the
+  scripted storm. `meta.routing` and `meta.weather` name the sources a response really came
+  from, and demo and live results are cached under separate keys. The app shows the switch
+  only when the server runs live, and a live trip where every route is GO offers it in one
+  line.
 
 ### Map and heatmap
 
@@ -202,13 +216,14 @@ playwright/     browser tests against the running app
 
 | Command | What | Needs |
 |---|---|---|
-| `pnpm test` | pytest (85): rules, the recommendation, geometry, time zones, the demo scenario, the live router's route building and the weather service's retries and shared cache, against stand-in services. Then a TypeScript typecheck and vitest (55): the same rule vectors, field sampling, ramps, zoned clock times | nothing running |
-| `pnpm test:api` | vitest (25): the HTTP API (shapes, validation, the demo story, time zones, frames) | `pnpm dev` |
-| `pnpm test:live` | pytest against the real services, opt-in and never in CI: Chicago → Detroit and Dallas → Denver each give three routes (or an honest two), 25-mile checkpoints, Open-Meteo weather, a recommendation and 49 heatmap frames. It prints the routing calls spent (5 a trip) and the quota left | `ORS_API_KEY` in `backend/.env` |
-| `pnpm test:e2e` | Playwright (24) on desktop and a Pixel 7 viewport, with the browser set to Tokyo time: the boot recommendation with local arrival time, live vs demo notes, a load flip, no safe route, deep links, the phone bottom sheet, its one-line peek and the inspector taking its place, map labels, tags and the truck never overlapping (three views, both viewports), the note for a trip with only two routes, the routes staying up while a failed weather map quietly retries, the inspector docked in the drawer at two desktop sizes, 48 slider hours with zero requests, and a performance check | `pnpm dev` |
+| `pnpm test` | pytest (89): rules, the recommendation, geometry, time zones, the demo scenario, the live router's route building, the weather service's retries and shared cache, and the demo switch on a live-configured server (which must never reach the live services), against stand-in services. Then a TypeScript typecheck and vitest (59): the same rule vectors, field sampling, ramps, zoned clock times, the compare panel's time axis | nothing running |
+| `pnpm test:api` | vitest (27): the HTTP API (shapes, validation, the demo story, the demo switch, time zones, frames) | `pnpm dev` |
+| `pnpm test:live` | pytest against the real services, opt-in and never in CI: Chicago → Detroit and Dallas → Denver each give three routes (or an honest two), 25-mile checkpoints, Open-Meteo weather, a recommendation and 49 heatmap frames. It prints the routing calls spent (9 or 10 a trip) and the quota left | `ORS_API_KEY` in `backend/.env` |
+| `pnpm test:e2e` | Playwright (33) on desktop and a Pixel 7 viewport, with the browser set to Tokyo time: the boot recommendation with local arrival time, live vs demo notes, a load flip, no safe route, deep links, the phone bottom sheet, its one-line peek and the inspector taking its place, map labels, tags and the truck never overlapping (three views, both viewports), the note for a trip with only two routes, the routes staying up while a failed weather map quietly retries, the inspector docked in the drawer at two desktop sizes, the numbers panel at two drawer widths and on a phone, a browser with no WebGL, the error page, the demo storm switch and its deep link, 48 slider hours with zero requests, and a performance check | `pnpm dev` |
 
 `TEST_GPU=1 pnpm test:e2e` runs the browser on the machine's GPU. The default is SwiftShader,
-which works anywhere but renders the map slowly.
+which works anywhere but renders the map slowly. The performance check runs only with
+`TEST_GPU=1`: under software WebGL its timings say nothing about the app.
 
 ## Performance
 
