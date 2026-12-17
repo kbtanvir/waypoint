@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { TripInputRequest, TripResponse } from '../api/generated/waypoint';
 import { clockSpan, clockZ, duration, fmtDepart, fmtInt, fromZonedInput, routeNo, toZonedInput, zoneAbbr } from '../core/format';
-import { STATES, STATUS_TEXT, zoneAtMile, type DriveState } from '../core/words';
+import { pill, PILLS, STATUS_TEXT, zoneAtMile } from '../core/words';
 import { LEVEL_COLORS } from '../core/rules';
 import { AlertIcon, CheckIcon, ClockIcon, RouteIcon } from './icons';
 
@@ -25,8 +25,8 @@ export function DecisionCard({ plan, input, selected, demoAvailable, drawerOpen,
   const [note, setNote] = useState('');
   const route = plan.routes[selected], b = route.brief, rec = plan.recommendation;
   const departMs = Date.parse(plan.trip.departAt);
-  const state = b.state as DriveState;
   const w = b.watch, oz = plan.trip.origin.zone, dz = plan.trip.destination.zone;
+  const state = pill(route, departMs, dz);
   useEffect(() => setNote(''), [selected, plan]);
 
   const arrive = clockZ(departMs + route.durationMin * 60e3, dz, departMs);
@@ -40,7 +40,7 @@ export function DecisionCard({ plan, input, selected, demoAvailable, drawerOpen,
       {collapsed && (
         <button className="peek" data-testid="peek" onClick={() => onCollapse(false)}>
           <b>{route.name}</b>
-          <span className={`state ${state}`}>{STATES[state]}</span>
+          <span className={`state ${state}`}>{PILLS[state]}</span>
           <span className="peek-arrive">Arrive {arrive}</span>
         </button>
       )}
@@ -54,7 +54,7 @@ export function DecisionCard({ plan, input, selected, demoAvailable, drawerOpen,
         <div className="micro" data-testid="status">{STATUS_TEXT[b.status]}</div>
         <div className={`namerow ${state}`}>
           <h2 className="rname" data-testid="route-name">{route.name}</h2>
-          <span className={`state ${state}`} data-testid="drive-state">{STATES[state]}</span>
+          <span className={`state ${state}`} data-testid="drive-state">{PILLS[state]}</span>
         </div>
         <div className="cols">
           <div className="col-a">

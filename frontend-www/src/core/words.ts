@@ -83,6 +83,15 @@ export function outlook(route: Route, departMs: number, destZone: string): Outlo
   return { kind: top >= 2 ? 'high' : 'moderate', stretch: runs.find((r) => r.cp === worst)! };
 }
 
+/** The pill on a route: the server's drive state, except that a Go route crossing Moderate weather says so. */
+export type Pill = DriveState | 'moderate';
+export const PILLS: Record<Pill, string> = { ...STATES, moderate: 'Moderate risk' };
+
+export function pill(route: Route, departMs: number, destZone: string): Pill {
+  const s = route.brief.state as DriveState;
+  return s === 'go' && outlook(route, departMs, destZone).kind !== 'clear' ? 'moderate' : s;
+}
+
 /** "Some wind (23 mph), 11:20–11:45 ET" */
 export const stretchText = (s: Stretch, departMs: number) =>
   `${plainHazard(s.cp)}, ${clockSpan(s.fromMs, s.fromZone, s.toMs, s.toZone, departMs)}`;

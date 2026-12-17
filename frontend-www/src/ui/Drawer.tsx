@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Route, TripResponse } from '../api/generated/waypoint';
 import { clock, clockSpan, clockZ, duration, HOUR_MS, routeNo, zoneAbbr } from '../core/format';
 import { LEVELS, LOAD_RULES, THRESHOLDS } from '../core/rules';
-import { ADVICE, arrivalMs, badStretches, criterionText, lowerFirst, outlook, plainHazard, STATES, stretchText, verdict, zoneAtMile, type DriveState } from '../core/words';
+import { ADVICE, arrivalMs, badStretches, criterionText, lowerFirst, outlook, pill, PILLS, plainHazard, stretchText, verdict, zoneAtMile } from '../core/words';
 import { hourStore } from '../app/store';
 import { axisTicks } from './axis';
 
@@ -56,14 +56,14 @@ export function Drawer(p: Props) {
       <p className="verdict">{verdict(routes, rec, plan.trip.destination.label)}</p>
       <div className="proutes">
         {routes.map((r, i) => {
-          const ds = r.brief.state as DriveState, w = r.brief.watch;
+          const ds = pill(r, departMs, dz), w = r.brief.watch;
           const worst = w ? r.checkpoints[w.checkpointIndex] : null;
           const o = outlook(r, departMs, dz);
           const what = w && worst ? `${plainHazard(worst)}, ${clockSpan(Date.parse(w.fromAt), zoneAtMile(r, w.fromMile, dz), Date.parse(w.toAt), zoneAtMile(r, w.toMile, dz), departMs)}`
             : o.kind === 'clear' ? 'No bad weather on the way' : stretchText(o.stretch, departMs);
           return (
             <button key={r.id} className="proute" aria-current={i === selected} onClick={() => p.onSelect(i)}>
-              <span className="top"><span><b>{r.name}</b>{i === rec.winner && <span className="best">★ Best</span>}</span><span className={`st ${ds}`}>{STATES[ds]}</span></span>
+              <span className="top"><span><b>{r.name}</b>{i === rec.winner && <span className="best">★ Best</span>}</span><span className={`st ${ds}`}>{PILLS[ds]}</span></span>
               <span className="when">Arrive {clockZ(arrivalMs(r, departMs), dz, departMs)} · {duration(r.durationMin)}</span>
               <span className="what">{what}</span>
             </button>

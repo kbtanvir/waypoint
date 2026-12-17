@@ -407,6 +407,8 @@ test('a calm trip that ties on risk says so, not "safest"', async ({ page }) => 
   await expect(drawer.locator('.verdict')).toHaveText("Take the Northern route. It's as safe as the others, and the fastest.");
   await expect(drawer.getByText(/safest way/)).toHaveCount(0);
   await expect(drawer.locator('.proute .what')).toHaveText(['No bad weather on the way', 'No bad weather on the way', 'No bad weather on the way']);
+  await expect(drawer.locator('.proute .st')).toHaveText(['Low risk', 'Low risk', 'Low risk']);
+  await expect(page.getByTestId('drive-state')).toHaveText('Low risk');
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
@@ -415,8 +417,12 @@ test('a route with only Moderate weather names it, never "No bad weather"', asyn
   await boot(page, '?dep=6&drawer');
   const drawer = page.getByTestId('drawer');
   await expect(page.getByTestId('route-name')).toHaveText('Southern');
-  await expect(page.getByTestId('drive-state')).toHaveText('Low risk');
+  // Go by the server's rules, but not Low the whole way: the pill says Moderate.
+  await expect(page.getByTestId('drive-state')).toHaveText('Moderate risk');
+  await expect(page.getByTestId('drive-state')).toHaveClass(/\bmoderate\b/);
   const southern = drawer.locator('.proute').filter({ hasText: 'Southern' });
+  await expect(southern.locator('.st')).toHaveText('Moderate risk');
+  await expect(drawer.getByText('Low risk', { exact: true })).toHaveCount(0);
   await expect(southern.locator('.what')).toHaveText(/^Some (wind|rain|snow).*, \d\d:\d\d–\d\d:\d\d ET$/);
   await expect(drawer.getByText(/No bad weather/)).toHaveCount(0);
   await expect(drawer.locator('.drive li').first()).toContainText(/At worst: some (wind|rain|snow)/);

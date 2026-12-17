@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Recommendation, Route } from '../api/generated/waypoint';
-import { outlook, stretchText, verdict } from './words';
+import { outlook, pill, PILLS, stretchText, verdict } from './words';
 
 const DET = 'America/Detroit';
 const depart = Date.parse('2026-12-17T15:00:00Z'); // 10:00 ET
@@ -16,6 +16,7 @@ function route(name: string, levels: number[], durationMin = 268, summary: Parti
   }));
   return {
     name, durationMin, miles: levels.length * 25, checkpoints,
+    brief: { state: levels.some((l) => l >= 4) ? 'stop' : levels.some((l) => l >= 2) ? 'caution' : 'go' },
     summary: { severeMi: 0, highMi: 0, noTravelMi: 0, avgRisk: 0, mins: durationMin, ...summary },
   } as unknown as Route;
 }
@@ -37,6 +38,24 @@ describe('how bad a route gets', () => {
 
   it('a route with High weather is classed high, never moderate', () => {
     expect(outlook(route('A', [0, 1, 2, 1, 0]), depart, DET).kind).toBe('high');
+  });
+});
+
+describe('the pill on a route', () => {
+  const label = (levels: number[]) => PILLS[pill(route('A', levels), depart, DET)];
+
+  it('reads Low risk only when every checkpoint is Low', () => {
+    expect(label([0, 0, 0])).toBe('Low risk');
+  });
+
+  it('a Go route with Moderate weather reads Moderate risk, with its own class', () => {
+    expect(pill(route('A', [0, 1, 0]), depart, DET)).toBe('moderate');
+    expect(label([0, 1, 1, 0])).toBe('Moderate risk');
+  });
+
+  it('Caution and No travel come from the server state unchanged', () => {
+    expect(label([0, 1, 2, 0])).toBe('Caution');
+    expect(label([0, 4, 0])).toBe('No travel');
   });
 });
 
