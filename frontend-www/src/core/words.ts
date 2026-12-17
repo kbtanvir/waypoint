@@ -41,7 +41,7 @@ export function plainHazard(cp: Checkpoint): string {
   return PLAIN[c.factor as Factor][l] + (c.factor === 'wind' ? ` (${Math.round(c.value)} mph)` : '');
 }
 
-export type Stretch = { cp: Checkpoint; fromMs: number; fromZone: string; toMs: number; toZone: string };
+export type Stretch = { cp: Checkpoint; fromMs: number; fromZone: string; toMs: number; toZone: string; fromMile: number; toMile: number };
 
 /** The time zone at a road mile: the zone of the checkpoint covering it, or the destination's at the end. */
 export function zoneAtMile(route: Route, mile: number, destZone: string): string {
@@ -60,7 +60,7 @@ export function stretches(route: Route, departMs: number, destZone: string, minL
     if (cps[a].risk.level < minLevel) continue;
     let b = a;
     while (b + 1 < cps.length && cps[b + 1].risk.level >= minLevel) b++;
-    out.push({ cp: worstCheckpoint(cps.slice(a, b + 1)), fromMs: Date.parse(cps[a].eta), fromZone: cps[a].zone, toMs: endMs(b), toZone: endZone(b) });
+    out.push({ cp: worstCheckpoint(cps.slice(a, b + 1)), fromMs: Date.parse(cps[a].eta), fromZone: cps[a].zone, toMs: endMs(b), toZone: endZone(b), fromMile: cps[a].mile, toMile: cps[b].mile + cps[b].miles });
     a = b;
   }
   return out;
@@ -95,6 +95,21 @@ export function pill(route: Route, departMs: number, destZone: string): Pill {
 /** "Some wind (23 mph), 11:20–11:45 ET" */
 export const stretchText = (s: Stretch, departMs: number) =>
   `${plainHazard(s.cp)}, ${clockSpan(s.fromMs, s.fromZone, s.toMs, s.toZone, departMs)}`;
+
+const sameRisk = (a: Route, b: Route) =>
+  a.summary.noTravelMi === b.summary.noTravelMi && a.summary.severeMi === b.summary.severeMi
+  && a.summary.highMi === b.summary.highMi && a.summary.avgRisk === b.summary.avgRisk;
+
+/**
+ * Whether a route's reason line says something the cards don't: that it ties on risk with the
+ * route it is compared to ("Same risk as Direct, 12 min faster."). Every other reason restates a
+ * pill or a weather line, so the card leaves it out.
+ */
+export function tiesOnRisk(routes: Route[], rec: Recommendation, i: number): boolean {
+  if (rec.winner < 0 || routes[i].summary.noTravelMi > 0) return false;
+  const other = i === rec.winner ? rec.runnerUp : rec.winner;
+  return other >= 0 && sameRisk(routes[i], routes[other]);
+}
 
 /** The tag on narrow maps: name, time difference and the No Travel mark, without the weather words. */
 export function routeTagShort(routes: Route[], rec: Recommendation, i: number, selected: number): string {

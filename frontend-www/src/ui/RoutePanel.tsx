@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Route, TripInputRequest, TripResponse } from '../api/generated/waypoint';
 import { clock, clockSpan, clockZ, duration, fmtDepart, fmtInt, fromZonedInput, routeNo, toZonedInput, zoneAbbr } from '../core/format';
-import { ADVICE, arrivalMs, badStretches, lowerFirst, outlook, pill, PILLS, plainHazard, stretchText, zoneAtMile } from '../core/words';
-import { LEVEL_COLORS } from '../core/rules';
-import { AlertIcon, CheckIcon, RouteIcon } from './icons';
+import { ADVICE, arrivalMs, badStretches, lowerFirst, outlook, pill, PILLS, plainHazard, stretchText, tiesOnRisk, zoneAtMile } from '../core/words';
+import { CheckIcon, RouteIcon } from './icons';
 
 type Props = {
   plan: TripResponse;
@@ -87,7 +86,7 @@ export function RoutePanel({ plan, input, selected, demoAvailable, detailsOpen, 
 
         <div className="rcards" role="radiogroup" aria-label="Routes">
           {routes.map((r, i) => (
-            <RouteCard key={r.id} plan={plan} route={r} i={i} on={i === selected} best={i === rec.winner} detailsOpen={detailsOpen === i}
+            <RouteCard key={r.id} plan={plan} route={r} i={i} on={i === selected} best={i === rec.winner} tie={tiesOnRisk(routes, rec, i)} detailsOpen={detailsOpen === i}
               pickRef={(el) => (radios.current[i] = el)} onPick={() => onSelect(i)} onKey={(e) => onKey(e, i)} onDetails={() => onDetails(i)} />
           ))}
         </div>
@@ -105,9 +104,9 @@ export function RoutePanel({ plan, input, selected, demoAvailable, detailsOpen, 
   );
 }
 
-/** One route: name and Best on the left, its pill and Details on the right; the selected one says why. */
-function RouteCard({ plan, route: r, i, on, best, detailsOpen, pickRef, onPick, onKey, onDetails }: {
-  plan: TripResponse; route: Route; i: number; on: boolean; best: boolean; detailsOpen: boolean;
+/** One route: name and Best on the left, its pill and Details on the right; the selected one adds its miles, its via, and a tie on risk. */
+function RouteCard({ plan, route: r, i, on, best, tie, detailsOpen, pickRef, onPick, onKey, onDetails }: {
+  plan: TripResponse; route: Route; i: number; on: boolean; best: boolean; tie: boolean; detailsOpen: boolean;
   pickRef(el: HTMLButtonElement | null): void; onPick(): void; onKey(e: React.KeyboardEvent): void; onDetails(): void;
 }) {
   const departMs = Date.parse(plan.trip.departAt), dz = plan.trip.destination.zone;
@@ -130,18 +129,8 @@ function RouteCard({ plan, route: r, i, on, best, detailsOpen, pickRef, onPick, 
       <div id={`rdesc${i}`}>
         <span className="when">Arrive {clockZ(arrivalMs(r, departMs), dz, departMs)} · {duration(r.durationMin)}{on && ` · ${r.miles} mi`}</span>
         {on && <small className="meta">{routeNo(i)} · via {r.via}</small>}
-        {on ? (
-          <>
-            <p className="reason"><RouteIcon /><span data-testid="reason">{b.reason}</span></p>
-            {w ? (
-              <p className="watch has" style={{ '--lc': LEVEL_COLORS[w.level] } as React.CSSProperties}>
-                <AlertIcon /><span><b>{w.level === 4 ? 'No Travel' : 'Watch'}:</b> <span className="nw">{w.hazard}</span> · <span className="nw">mi {w.fromMile}–{w.toMile}</span> · <span className="nw">{watchSpan}</span></span>
-              </p>
-            ) : (
-              <p className="watch"><CheckIcon /><span className="what">{what}</span></p>
-            )}
-          </>
-        ) : <span className="what">{what}</span>}
+        <span className="what">{what}</span>
+        {on && tie && <p className="reason"><RouteIcon /><span data-testid="reason">{r.brief.reason}</span></p>}
       </div>
     </div>
   );
@@ -157,7 +146,7 @@ function Drive({ plan, route }: { plan: TripResponse; route: Route }) {
     { ms: departMs, zone: oz, level: 0, title: `Leave ${plan.trip.origin.label}`, sub: leaveSub },
   ];
   bad.forEach((s, k) => {
-    rows.push({ ms: s.fromMs, zone: s.fromZone, level: s.cp.risk.level, title: plainHazard(s.cp), sub: ADVICE[s.cp.risk.level] });
+    rows.push({ ms: s.fromMs, zone: s.fromZone, level: s.cp.risk.level, title: plainHazard(s.cp), sub: `mi ${s.fromMile}–${s.toMile} · ${ADVICE[s.cp.risk.level]}` });
     if (s.toMs < arrive - 60e3 && (!bad[k + 1] || bad[k + 1].fromMs > s.toMs + 60e3)) rows.push({ ms: s.toMs, zone: s.toZone, level: 0, title: 'Weather gets better' });
   });
   rows.push({ ms: arrive, zone: dz, level: 0, title: `Arrive in ${plan.trip.destination.label}` });

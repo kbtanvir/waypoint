@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Route } from '../api/generated/waypoint';
-import { outlook, pill, PILLS, stretchText } from './words';
+import type { Recommendation, Route } from '../api/generated/waypoint';
+import { outlook, pill, PILLS, stretchText, tiesOnRisk } from './words';
 
 const DET = 'America/Detroit';
 const depart = Date.parse('2026-12-17T15:00:00Z'); // 10:00 ET
@@ -53,5 +53,31 @@ describe('the pill on a route', () => {
   it('Caution and No travel come from the server state unchanged', () => {
     expect(label([0, 1, 2, 0])).toBe('Caution');
     expect(label([0, 4, 0])).toBe('No travel');
+  });
+});
+
+describe('the reason line on a card', () => {
+  const rec = (winner: number, runnerUp: number) => ({ winner, runnerUp } as unknown as Recommendation);
+  const a = route('Northern', [0, 1, 0], 250, { avgRisk: 0.3 });
+  const b = route('Direct', [0, 1, 0], 268, { avgRisk: 0.3 });
+  const c = route('Southern', [0, 2, 0], 240, { highMi: 25, avgRisk: 0.6 });
+
+  it('shows only when the route ties on risk with the one it is compared to', () => {
+    expect(tiesOnRisk([a, b, c], rec(0, 1), 0)).toBe(true);
+    expect(tiesOnRisk([a, b, c], rec(0, 1), 1)).toBe(true);
+    expect(tiesOnRisk([a, b, c], rec(0, 1), 2)).toBe(false);
+    expect(tiesOnRisk([a, c], rec(0, 1), 0)).toBe(false);
+  });
+
+  it('never shows when no route is safe', () => {
+    expect(tiesOnRisk([a, b], rec(-1, -1), 0)).toBe(false);
+  });
+});
+
+describe('a bad stretch', () => {
+  it('knows its road miles', () => {
+    const r = route('Direct', [0, 2, 2, 0]);
+    r.checkpoints.forEach((cp) => (cp.miles = 25));
+    expect(outlook(r, depart, DET)).toMatchObject({ kind: 'high', stretch: { fromMile: 25, toMile: 75 } });
   });
 });

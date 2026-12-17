@@ -118,15 +118,11 @@
   .rcard .what { display: block; font-size: var(--fs-meta); color: var(--muted); margin-top: 2px; }
   .rcard .meta { display: block; margin-top: 1px; }
   .rcard .reason { margin: var(--s2) 0 var(--s1); }
-  .rcard .watch .what { margin: 0; }
   .nw { white-space: nowrap; }
   .reason { font-size: var(--fs-body); line-height: 1.45; margin: 0 0 var(--s2); }
-  .watch { font-size: var(--fs-meta); line-height: 1.45; color: var(--muted); margin: 0; }
   .fewer { font-size: var(--fs-meta); color: var(--muted); margin: 0 0 var(--s2); }
-  .reason, .watch, .fewer { display: flex; gap: var(--s2); align-items: flex-start; }
-  .reason .icon, .watch .icon, .fewer .icon { margin-top: 2px; color: var(--muted); }
-  .watch.has .icon { color: var(--lc); }
-  .watch b { color: var(--ink); }
+  .reason, .fewer { display: flex; gap: var(--s2); align-items: flex-start; }
+  .reason .icon, .fewer .icon { margin-top: 2px; color: var(--muted); }
   /* Start stays in reach while the panel scrolls. */
   .actions { position: sticky; bottom: calc(-1 * var(--s3)); z-index: 2; background: var(--solid); margin: 0 calc(-1 * var(--s3)); padding: var(--s2) var(--s3) var(--s3); display: flex; gap: var(--s2); border-radius: 0 0 10px 10px; }
   .actions button { flex: 1; }

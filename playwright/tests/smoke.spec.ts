@@ -6,7 +6,10 @@ test('boot: the recommended route and its state are the first thing on screen', 
   await expect(page.getByTestId('route-name')).toHaveText('Direct');
   await expect(page.locator('.rcard.on .best')).toHaveText('★ Best');
   await expect(page.getByTestId('drive-state')).toHaveText('Caution');
-  await expect(page.getByTestId('reason')).toHaveText('Avoids the 53 mph gusts on the Northern route (lakeshore).');
+  // No reason or Watch line: the pills and the card's weather line already say it.
+  await expect(page.getByTestId('reason')).toHaveCount(0);
+  await expect(page.locator('.rcard.on .watch')).toHaveCount(0);
+  await expect(page.getByTestId('drive').locator('li span').filter({ hasText: /^mi \d+–\d+ · / }).first()).toBeVisible();
   // Leaving Chicago at 08:00 CT, the browser in Tokyo: arrival is Detroit's local time.
   await expect(page.getByText('Arrive 13:28 ET')).toBeVisible();
   await expect(page.getByLabel(/^Leaving \(CT/)).toHaveValue(/T08:00$/);
@@ -36,21 +39,22 @@ test('a 45,000 lb load turns the Direct squall Severe, so Southern wins', async 
   await page.getByLabel('Load weight (lb)').fill('45000');
   await expect(page.getByTestId('route-name')).toHaveText('Southern');
   await expect(page.locator('.rcard.on .best')).toHaveText('★ Best');
-  await expect(page.getByTestId('reason')).toHaveText(/^Avoids the 53 mph gusts on the Northern route/);
+  await expect(page.getByTestId('reason')).toHaveCount(0);
 });
 
 test('departing into the cold front: no safe route', async ({ page }) => {
   await boot(page, '?dep=22');
   await expect(page.getByTestId('drive-state')).toHaveText('No travel');
   await expect(page.locator('#decide .best')).toHaveCount(0);
-  await expect(page.getByTestId('reason')).toHaveText(/Every route crosses No Travel weather/);
+  await expect(page.locator('#decide .rcard .st')).toHaveText(['No travel', 'No travel', 'No travel']);
 });
 
-test('selecting another route on the map explains what it loses on, and its card comes back', async ({ page }) => {
+test('selecting another route on the map moves the selection, and its card comes back', async ({ page }) => {
   await boot(page);
   await page.getByRole('button', { name: /Southern · 18 min slower/ }).click();
   await expect(page.getByRole('radio', { name: 'Southern' })).toHaveAttribute('aria-checked', 'true');
-  await expect(page.getByTestId('reason')).toHaveText('More high-risk miles than Direct (100 vs 50).');
+  await expect(page.getByTestId('route-name')).toHaveText('Southern');
+  await expect(page.getByTestId('reason')).toHaveCount(0);
   await expect(page.locator('.rcard.on .best')).toHaveCount(0);
   await page.getByRole('radio', { name: 'Direct' }).click();
   await expect(page.getByTestId('route-name')).toHaveText('Direct');
