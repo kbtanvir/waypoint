@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Route, TripInputRequest, TripResponse } from '../api/generated/waypoint';
 import { clock, clockSpan, clockZ, duration, fmtDepart, fmtInt, fromZonedInput, routeNo, toZonedInput, zoneAbbr } from '../core/format';
 import { ADVICE, arrivalMs, badStretches, lowerFirst, outlook, pill, PILLS, plainHazard, stretchText, tiesOnRisk, zoneAtMile } from '../core/words';
-import { CheckIcon, RouteIcon } from './icons';
+import { AlertIcon, CheckIcon, RouteIcon } from './icons';
 
 type Props = {
   plan: TripResponse;
@@ -78,6 +78,11 @@ export function RoutePanel({ plan, input, selected, demoAvailable, detailsOpen, 
             <RouteIcon /><span>Only {routes.length === 2 ? 'two distinct routes' : 'one route'} found for this trip.</span>
           </p>
         )}
+        {rec.winner < 0 && (
+          <p className="fewer" data-testid="no-safe">
+            <AlertIcon /><span>No route is safe while you'd be on it. Wait for it to pass, or lighten the load.</span>
+          </p>
+        )}
         {demoAvailable && !input.demo && routes.every((r) => outlook(r, departMs, dz).kind === 'clear') && (
           <p className="fewer calm" data-testid="calm-hint">
             <CheckIcon /><span>Calm weather on this trip. <button className="linkish inline" onClick={() => onEdit({ demo: true })}>Try the demo storm</button> to see how risk changes the pick.</span>
@@ -129,7 +134,8 @@ function RouteCard({ plan, route: r, i, on, best, tie, detailsOpen, pickRef, onP
       <div id={`rdesc${i}`}>
         <span className="when">Arrive {clockZ(arrivalMs(r, departMs), dz, departMs)} · {duration(r.durationMin)}{on && ` · ${r.miles} mi`}</span>
         {on && <small className="meta">{routeNo(i)} · via {r.via}</small>}
-        <span className="what">{what}</span>
+        {/* The selected route's weather is in its drive below; the others keep theirs to compare. */}
+        {!on && <span className="what">{what}</span>}
         {on && tie && <p className="reason"><RouteIcon /><span data-testid="reason">{r.brief.reason}</span></p>}
       </div>
     </div>

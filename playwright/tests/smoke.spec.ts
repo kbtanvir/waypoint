@@ -9,6 +9,9 @@ test('boot: the recommended route and its state are the first thing on screen', 
   // No reason or Watch line: the pills and the card's weather line already say it.
   await expect(page.getByTestId('reason')).toHaveCount(0);
   await expect(page.locator('.rcard.on .watch')).toHaveCount(0);
+  // Its weather is in the drive below, so its card leaves it out; the others keep theirs.
+  await expect(page.locator('.rcard.on .what')).toHaveCount(0);
+  await expect(page.locator('.rcard:not(.on) .what')).toHaveCount(2);
   await expect(page.getByTestId('drive').locator('li span').filter({ hasText: /^mi \d+–\d+ · / }).first()).toBeVisible();
   // Leaving Chicago at 08:00 CT, the browser in Tokyo: arrival is Detroit's local time.
   await expect(page.getByText('Arrive 13:28 ET')).toBeVisible();
@@ -47,6 +50,7 @@ test('departing into the cold front: no safe route', async ({ page }) => {
   await expect(page.getByTestId('drive-state')).toHaveText('No travel');
   await expect(page.locator('#decide .best')).toHaveCount(0);
   await expect(page.locator('#decide .rcard .st')).toHaveText(['No travel', 'No travel', 'No travel']);
+  await expect(page.getByTestId('no-safe')).toHaveText("No route is safe while you'd be on it. Wait for it to pass, or lighten the load.");
 });
 
 test('selecting another route on the map moves the selection, and its card comes back', async ({ page }) => {
@@ -509,7 +513,7 @@ test('a calm trip that ties on risk says so in the reason, not "safest"', async 
   await expect(page.locator('.rcard.on .best')).toHaveText('★ Best');
   await expect(page.getByTestId('reason')).toHaveText(/^Same risk as (Direct|Southern), \d+ min faster\.$/);
   await expect(panel.getByText(/safest|Don't drive/)).toHaveCount(0);
-  await expect(panel.locator('.rcard .what')).toHaveText(['No bad weather on the way', 'No bad weather on the way', 'No bad weather on the way']);
+  await expect(panel.locator('.rcard .what')).toHaveText(['No bad weather on the way', 'No bad weather on the way']);
   await expect(panel.locator('.rcard .st')).toHaveText(['Low risk', 'Low risk', 'Low risk']);
   await expect(page.getByTestId('drive-state')).toHaveText('Low risk');
   await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -526,9 +530,12 @@ test('a route with only Moderate weather names it, never "No bad weather"', asyn
   const southern = drawer.locator('.rcard').filter({ hasText: 'Southern' });
   await expect(southern.locator('.st')).toHaveText('Moderate risk');
   await expect(drawer.getByText('Low risk', { exact: true })).toHaveCount(0);
-  await expect(southern.locator('.what')).toHaveText(/^Some (wind|rain|snow).*, \d\d:\d\d–\d\d:\d\d ET$/);
   await expect(drawer.getByText(/No bad weather/)).toHaveCount(0);
   await expect(drawer.locator('.drive li').first()).toContainText(/At worst: some (wind|rain|snow)/);
+  // Selected, its weather is in the drive; seen from another route, its card names it.
+  await expect(southern.locator('.what')).toHaveCount(0);
+  await page.getByRole('radio', { name: 'Direct' }).click();
+  await expect(southern.locator('.what')).toHaveText(/^Some (wind|rain|snow).*, \d\d:\d\d–\d\d:\d\d ET$/);
   await expect(page.getByTestId('calm-hint')).toHaveCount(0);
 });
 
