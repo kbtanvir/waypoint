@@ -128,7 +128,7 @@ def hazard(cp: Checkpoint, load_lb: float | None) -> str:
 
 
 def drive_state(s: Summary) -> str:
-    """GO, CAUTION or DON'T GO for one route."""
+    """Low risk, Caution or No travel for one route."""
     if s.no_travel_mi > 0:
         return "stop"
     return "caution" if s.severe_mi > 0 or s.high_mi > 0 else "go"

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Route, TripResponse } from '../api/generated/waypoint';
 import { clock, clockSpan, clockZ, duration, HOUR_MS, routeNo, zoneAbbr } from '../core/format';
 import { LEVELS, LOAD_RULES, THRESHOLDS } from '../core/rules';
-import { ADVICE, arrivalMs, badStretches, criterionText, plainHazard, STATES, verdict, zoneAtMile, type DriveState } from '../core/words';
+import { ADVICE, arrivalMs, badStretches, criterionText, lowerFirst, outlook, plainHazard, STATES, stretchText, verdict, zoneAtMile, type DriveState } from '../core/words';
 import { hourStore } from '../app/store';
 import { axisTicks } from './axis';
 
@@ -37,8 +37,11 @@ export function Drawer(p: Props) {
 
   const oz = plan.trip.origin.zone, dz = plan.trip.destination.zone;
   const sel = routes[selected], bad = badStretches(sel, departMs, dz), arrive = arrivalMs(sel, departMs);
+  const look = outlook(sel, departMs, dz);
+  const leaveSub = look.kind === 'clear' ? 'No bad weather expected on this route.'
+    : look.kind === 'moderate' ? `At worst: ${lowerFirst(stretchText(look.stretch, departMs))}.` : '';
   const rows: { ms: number; zone: string; level: number; title: string; sub?: string }[] = [
-    { ms: departMs, zone: oz, level: 0, title: `Leave ${plan.trip.origin.label}`, sub: bad.length ? '' : 'No bad weather expected on this route.' },
+    { ms: departMs, zone: oz, level: 0, title: `Leave ${plan.trip.origin.label}`, sub: leaveSub },
   ];
   bad.forEach((s, k) => {
     rows.push({ ms: s.fromMs, zone: s.fromZone, level: s.cp.risk.level, title: plainHazard(s.cp), sub: ADVICE[s.cp.risk.level] });
@@ -55,7 +58,9 @@ export function Drawer(p: Props) {
         {routes.map((r, i) => {
           const ds = r.brief.state as DriveState, w = r.brief.watch;
           const worst = w ? r.checkpoints[w.checkpointIndex] : null;
-          const what = w && worst ? `${plainHazard(worst)}, ${clockSpan(Date.parse(w.fromAt), zoneAtMile(r, w.fromMile, dz), Date.parse(w.toAt), zoneAtMile(r, w.toMile, dz), departMs)}` : 'No bad weather on the way';
+          const o = outlook(r, departMs, dz);
+          const what = w && worst ? `${plainHazard(worst)}, ${clockSpan(Date.parse(w.fromAt), zoneAtMile(r, w.fromMile, dz), Date.parse(w.toAt), zoneAtMile(r, w.toMile, dz), departMs)}`
+            : o.kind === 'clear' ? 'No bad weather on the way' : stretchText(o.stretch, departMs);
           return (
             <button key={r.id} className="proute" aria-current={i === selected} onClick={() => p.onSelect(i)}>
               <span className="top"><span><b>{r.name}</b>{i === rec.winner && <span className="best">★ Best</span>}</span><span className={`st ${ds}`}>{STATES[ds]}</span></span>

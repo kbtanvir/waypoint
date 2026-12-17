@@ -1,11 +1,11 @@
 /** Turning the server's numbers into a driver's words. Nothing here decides risk. */
 
 import type { Checkpoint, Recommendation, Risk, Route } from '../api/generated/waypoint';
-import { duration } from './format';
+import { clockSpan, duration } from './format';
 import { LEVELS, THRESHOLDS, type Factor } from './rules';
 
 export type DriveState = 'go' | 'caution' | 'stop';
-export const STATES: Record<DriveState, string> = { go: 'GO', caution: 'CAUTION', stop: "DON'T GO" };
+export const STATES: Record<DriveState, string> = { go: 'Low risk', caution: 'Caution', stop: 'No travel' };
 
 export const STATUS_TEXT: Record<string, string> = {
   recommended: 'Recommended route',
@@ -22,7 +22,7 @@ const PLAIN: Record<Factor, string[]> = {
 };
 export const ADVICE = ['', '', 'Slow down and leave extra room.', 'Only drive this if you have to. Go slow.', 'Do not drive through this.'];
 
-const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+export const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 export const fmtValue = (f: Factor, v: number) => `${v.toFixed(THRESHOLDS[f].digits)} ${THRESHOLDS[f].unit}`;
 
@@ -51,33 +51,70 @@ export function zoneAtMile(route: Route, mile: number, destZone: string): string
   return z;
 }
 
-/** Every contiguous run of High or worse, with its worst checkpoint and clock times. */
-export function badStretches(route: Route, departMs: number, destZone: string): Stretch[] {
+/** Every contiguous run at or above a risk level, with its worst checkpoint and clock times. */
+export function stretches(route: Route, departMs: number, destZone: string, minLevel: number): Stretch[] {
   const out: Stretch[] = [], cps = route.checkpoints;
   const endMs = (b: number) => (b + 1 < cps.length ? Date.parse(cps[b + 1].eta) : arrivalMs(route, departMs));
   const endZone = (b: number) => (b + 1 < cps.length ? cps[b + 1].zone : destZone);
   for (let a = 0; a < cps.length; a++) {
-    if (cps[a].risk.level < 2) continue;
+    if (cps[a].risk.level < minLevel) continue;
     let b = a;
-    while (b + 1 < cps.length && cps[b + 1].risk.level >= 2) b++;
+    while (b + 1 < cps.length && cps[b + 1].risk.level >= minLevel) b++;
     out.push({ cp: worstCheckpoint(cps.slice(a, b + 1)), fromMs: Date.parse(cps[a].eta), fromZone: cps[a].zone, toMs: endMs(b), toZone: endZone(b) });
     a = b;
   }
   return out;
 }
 
+/** Every contiguous run of High or worse. */
+export const badStretches = (route: Route, departMs: number, destZone: string) => stretches(route, departMs, destZone, 2);
+
+/**
+ * How bad a route's weather gets. Clear only when every checkpoint is Low; otherwise the worst
+ * stretch at the route's worst level, so a Moderate-only route still says what it has.
+ */
+export type Outlook = { kind: 'clear' } | { kind: 'moderate' | 'high'; stretch: Stretch };
+
+export function outlook(route: Route, departMs: number, destZone: string): Outlook {
+  const top = Math.max(0, ...route.checkpoints.map((c) => c.risk.level));
+  if (top === 0) return { kind: 'clear' };
+  const runs = stretches(route, departMs, destZone, Math.min(top, 2));
+  const worst = worstCheckpoint(runs.map((r) => r.cp));
+  return { kind: top >= 2 ? 'high' : 'moderate', stretch: runs.find((r) => r.cp === worst)! };
+}
+
+/** "Some wind (23 mph), 11:20–11:45 ET" */
+export const stretchText = (s: Stretch, departMs: number) =>
+  `${plainHazard(s.cp)}, ${clockSpan(s.fromMs, s.fromZone, s.toMs, s.toZone, departMs)}`;
+
+const fasterBut = (f: Route, d: number) => f.summary.noTravelMi > 0
+  ? ` ${f.name} is ${d} min faster, but it has ${lowerFirst(plainHazard(worstCheckpoint(f.checkpoints)))}.`
+  : ` ${f.name} is ${d} min faster, but the weather on it is worse.`;
+
+const nameList = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+
+const sameRisk = (a: Route, b: Route) =>
+  a.summary.noTravelMi === b.summary.noTravelMi && a.summary.severeMi === b.summary.severeMi
+  && a.summary.highMi === b.summary.highMi && a.summary.avgRisk === b.summary.avgRisk;
+
 /** The one-sentence verdict at the top of "Why this route". */
 export function verdict(routes: Route[], rec: Recommendation, destination: string): string {
   if (rec.winner < 0) return "Don't drive yet. Every route has dangerous weather while you'd be on it. Try leaving later, or carrying less weight.";
   const w = routes[rec.winner];
   const f = routes.reduce((m, r) => (r.durationMin < m.durationMin ? r : m));
+  // Routes as safe as the winner on every risk count: the pick came down to time, not risk.
+  const peers = routes.filter((r, i) => i !== rec.winner && sameRisk(r, w));
+  if (peers.length) {
+    const who = peers.length === routes.length - 1 && peers.length > 1 ? 'as safe as the others' : `joint safest with ${nameList(peers.map((r) => r.name))}`;
+    const v = `Take the ${w.name} route. It's ${who}`;
+    if (f.durationMin === w.durationMin) return v + (routes.some((r, i) => i !== rec.winner && r.durationMin === w.durationMin) ? ', and as fast as any.' : ', and the fastest.');
+    const d = Math.round(w.durationMin - f.durationMin);
+    return v + `, and ${peers.length === 1 ? 'faster' : 'the fastest of them'}.${fasterBut(f, d)}`;
+  }
   let v = `Take the ${w.name} route. It's your safest way to ${destination}.`;
   if (f.durationMin === w.durationMin) return v + " It's the fastest one too.";
   const d = Math.round(w.durationMin - f.durationMin);
-  v += f.summary.noTravelMi > 0
-    ? ` ${f.name} is ${d} min faster, but it has ${lowerFirst(plainHazard(worstCheckpoint(f.checkpoints)))}.`
-    : ` ${f.name} is ${d} min faster, but the weather on it is worse.`;
-  return v;
+  return v + fasterBut(f, d);
 }
 
 /** The tag on narrow maps: name, time difference and the No Travel mark, without the weather words. */

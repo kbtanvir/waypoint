@@ -90,7 +90,7 @@
   .icon { flex: none; display: inline-block; }
   .decide .micro { margin-bottom: var(--s1); }
   .grab, .peek { display: none; }
-  .state { flex: none; display: inline-block; font-size: var(--fs-meta); font-weight: 800; letter-spacing: 0.8px; padding: 3px 8px; border-radius: 5px; color: #fff; white-space: nowrap; }
+  .state { flex: none; display: inline-block; font-size: var(--fs-meta); font-weight: 800; letter-spacing: 0.8px; text-transform: uppercase; padding: 3px 8px; border-radius: 5px; color: #fff; white-space: nowrap; }
   .state.go { background: var(--go); }
   .state.caution { background: var(--caution); }
   .state.stop { background: repeating-linear-gradient(135deg, var(--stop) 0 6px, #9f1239 6px 10px); }
@@ -267,7 +267,7 @@
   .proute .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .proute b { font-size: var(--fs-body); }
   .proute .best { font-size: var(--fs-meta); color: var(--accent); font-weight: 700; margin-left: 6px; }
-  .proute .st { font-size: var(--fs-label); font-weight: 800; letter-spacing: 0.8px; color: #fff; padding: 3px 8px; border-radius: 5px; white-space: nowrap; }
+  .proute .st { font-size: var(--fs-label); font-weight: 800; letter-spacing: 0.8px; text-transform: uppercase; color: #fff; padding: 3px 8px; border-radius: 5px; white-space: nowrap; }
   .st.go { background: var(--go); }
   .st.caution { background: var(--caution); }
   /* dark theme's amber is light: dark text on it; the light theme's is deep: white text */

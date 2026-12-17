@@ -5,7 +5,7 @@ test('boot: the recommended route and its state are the first thing on screen', 
   await boot(page);
   await expect(page.getByTestId('status')).toHaveText('Recommended route');
   await expect(page.getByTestId('route-name')).toHaveText('Direct');
-  await expect(page.getByTestId('drive-state')).toHaveText('CAUTION');
+  await expect(page.getByTestId('drive-state')).toHaveText('Caution');
   await expect(page.getByTestId('reason')).toHaveText('Avoids the 53 mph gusts on the Northern route (lakeshore).');
   // Leaving Chicago at 08:00 CT, the browser in Tokyo: arrival is Detroit's local time.
   await expect(page.getByText('Arrive 13:28 ET')).toBeVisible();
@@ -42,7 +42,7 @@ test('a 45,000 lb load turns the Direct squall Severe, so Southern wins', async 
 test('departing into the cold front: no safe route', async ({ page }) => {
   await boot(page, '?dep=22');
   await expect(page.getByTestId('status')).toHaveText('No safe route right now');
-  await expect(page.getByTestId('drive-state')).toHaveText("DON'T GO");
+  await expect(page.getByTestId('drive-state')).toHaveText('No travel');
   await expect(page.getByTestId('reason')).toHaveText(/Every route crosses No Travel weather/);
 });
 
@@ -137,7 +137,7 @@ test('@phone the decision card is a bottom sheet under a full-screen map', async
   await expect(page.getByLabel('Load weight (lb)')).toBeHidden();
   await page.getByRole('button', { name: /Chicago, IL → Detroit, MI/ }).click();
   await expect(page.getByLabel('Load weight (lb)')).toBeVisible();
-  await expect(page.getByTestId('drive-state')).toHaveText('CAUTION');
+  await expect(page.getByTestId('drive-state')).toHaveText('Caution');
 });
 
 test('@phone the sheet collapses to a one-line peek and the map takes the space', async ({ page }) => {
@@ -150,7 +150,7 @@ test('@phone the sheet collapses to a one-line peek and the map takes the space'
   await expect(handle).toHaveAttribute('aria-expanded', 'true');
   await handle.click();
   const peek = page.getByTestId('peek');
-  await expect(peek).toHaveText(/^Direct\s*CAUTION\s*Arrive 13:28 ET$/);
+  await expect(peek).toHaveText(/^Direct\s*Caution\s*Arrive 13:28 ET$/);
   await expect(page.getByTestId('route-name')).toBeHidden();
   const peekBox = (await page.locator('#decide').boundingBox())!;
   expect(peekBox.height).toBeLessThan(sheet.height / 3);
@@ -320,7 +320,7 @@ async function expectWorksWithoutMap(page: Page) {
   await expect(page.getByTestId('no-webgl')).toHaveText(/The map needs WebGL, which is off in this browser\./);
   // The trip still plans: the decision card, the drawer and the numbers all render.
   await expect(page.getByTestId('route-name')).toHaveText('Direct');
-  await expect(page.getByTestId('drive-state')).toHaveText('CAUTION');
+  await expect(page.getByTestId('drive-state')).toHaveText('Caution');
   const drawer = page.getByTestId('drawer');
   await expect(drawer.getByRole('heading', { name: 'Why this route' })).toBeVisible();
   await expect(drawer.locator('.seg[data-route="0"]').first()).toBeAttached();
@@ -370,7 +370,7 @@ test('on a live server, a calm trip suggests the demo storm, and the storm flips
   await asLiveServer(page);
   await page.goto('/');
   await expect(page.getByTestId('route-name')).toHaveText('Northern');
-  await expect(page.getByTestId('drive-state')).toHaveText('GO');
+  await expect(page.getByTestId('drive-state')).toHaveText('Low risk');
   await expect(page.getByTestId('sources')).toHaveText('Forecast: Open-Meteo · Routing: openrouteservice · ');
   const hint = page.getByTestId('calm-hint');
   await expect(hint).toHaveText('Calm weather on this trip. Try the demo storm to see how risk changes the pick.');
@@ -378,7 +378,7 @@ test('on a live server, a calm trip suggests the demo storm, and the storm flips
 
   await hint.getByRole('button', { name: 'Try the demo storm' }).click();
   await expect(page.getByTestId('route-name')).toHaveText('Direct');
-  await expect(page.getByTestId('drive-state')).toHaveText('CAUTION');
+  await expect(page.getByTestId('drive-state')).toHaveText('Caution');
   await expect(page.getByTestId('demo-toggle')).toBeChecked();
   await expect(hint).toHaveCount(0);
   await expect(page.getByTestId('sources')).toHaveText('Simulated weather · Demo routes · ');
@@ -398,6 +398,28 @@ test('the ?demo deep link opens straight into the demo storm on a live server', 
   await expect(page.getByTestId('demo-toggle')).toBeChecked();
   await expect(page.getByTestId('sources')).toHaveText('Simulated weather · Demo routes · ');
   await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('a calm trip that ties on risk says so, not "safest"', async ({ page }) => {
+  await asLiveServer(page);
+  await page.goto('/?drawer');
+  const drawer = page.getByTestId('drawer');
+  await expect(drawer.locator('.verdict')).toHaveText("Take the Northern route. It's as safe as the others, and the fastest.");
+  await expect(drawer.getByText(/safest way/)).toHaveCount(0);
+  await expect(drawer.locator('.proute .what')).toHaveText(['No bad weather on the way', 'No bad weather on the way', 'No bad weather on the way']);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('a route with only Moderate weather names it, never "No bad weather"', async ({ page }) => {
+  // Six hours on, the storm has moved off the Southern route but left a Moderate stretch.
+  await boot(page, '?dep=6&drawer');
+  const drawer = page.getByTestId('drawer');
+  await expect(page.getByTestId('route-name')).toHaveText('Southern');
+  await expect(page.getByTestId('drive-state')).toHaveText('Low risk');
+  const southern = drawer.locator('.proute').filter({ hasText: 'Southern' });
+  await expect(southern.locator('.what')).toHaveText(/^Some (wind|rain|snow).*, \d\d:\d\d–\d\d:\d\d ET$/);
+  await expect(drawer.getByText(/No bad weather/)).toHaveCount(0);
+  await expect(drawer.locator('.drive li').first()).toContainText(/At worst: some (wind|rain|snow)/);
 });
 
 test('on a server already running the fakes there is no demo switch to offer', async ({ page }) => {
