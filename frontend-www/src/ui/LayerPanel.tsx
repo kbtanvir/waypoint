@@ -80,7 +80,7 @@ export function LayerPanel({ layer, heatOn, rainUnit, loadLb, onLayer, onHeat, o
             )}
             <p className="legend-about">
               Each colour band is one risk-rule band, so the colours on the map are the rules.
-              {mm && ' Rain is shown in mm/hr; the rules run on in/hr.'} The full rules are under “Why this route”.
+              {mm && ' Rain is shown in mm/hr; the rules run on in/hr.'} The full rules are under Details → All the numbers.
             </p>
           </div>
         )}

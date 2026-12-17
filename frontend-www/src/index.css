@@ -299,7 +299,7 @@
 /* Outside the layers on purpose: MapLibre's own stylesheet is unlayered and would win. */
 .stage > .map { position: absolute; inset: 0; background: #1d232a; }
 
-/* phone and portrait: map first; the decision card is a bottom sheet, drawer and inspector are sheets */
+/* phone and portrait: map first; the route panel is a bottom sheet, drawer and inspector are sheets */
 @media (max-width: 700px), (max-aspect-ratio: 1/1) {
   :root { --fs-title: 19px; --fs-lead: 16px; --fs-body: 13px; }
   .topbar { height: 36px; padding: 0 10px; gap: 8px; }

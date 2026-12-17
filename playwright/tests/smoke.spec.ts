@@ -197,7 +197,7 @@ test('the slider moves through 48 hours without a single network request', async
   expect(requests).toEqual([]);
 });
 
-test('@phone the decision card is a bottom sheet under a full-screen map', async ({ page }) => {
+test('@phone the route panel is a bottom sheet under a full-screen map', async ({ page }) => {
   await boot(page);
   const vh = page.viewportSize()!.height;
   const card = await page.locator('#decide').boundingBox();

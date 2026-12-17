@@ -174,7 +174,7 @@ def _end_of_stretch_min(plan: Plan, cp: Checkpoint) -> float:
 
 
 def reason_line(plans: list[Plan], rec: Recommendation, i: int, load_lb: float) -> str:
-    """One line on the decision card: why this route wins, loses, or is out."""
+    """One line on a route card: why this route wins, loses, or is out."""
     p, s = plans[i], plans[i].summary
     if rec.winner < 0:
         return "Every route crosses No Travel weather at its ETA. Wait for it to pass, or lighten the load."
