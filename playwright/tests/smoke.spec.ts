@@ -209,7 +209,8 @@ async function expectTidyNumbers(page: Page) {
     const note = box(root.querySelector('.spacing > small')!), group = box(root.querySelector('.spacing .seggroup')!);
     const buttons = [...root.querySelectorAll('.spacing .seggroup button')].map((e) => [box(e).height, (e as HTMLElement).scrollWidth - (e as HTMLElement).clientWidth]);
     const cells = [...root.querySelectorAll('.mvals div')].map((e) => (e as HTMLElement).scrollWidth - (e as HTMLElement).clientWidth);
-    return { labels, heads, axis: [axis.left, axis.right], tracks, note: note.toJSON(), group: group.toJSON(), buttons, cells };
+    const badges = [...root.querySelectorAll('.rbtn .badge')].map((e) => ({ t: e.textContent, h: box(e).height, fs: parseFloat(getComputedStyle(e).fontSize) }));
+    return { labels, heads, axis: [axis.left, axis.right], tracks, note: note.toJSON(), group: group.toJSON(), buttons, cells, badges };
   });
   // No two axis labels touch, and all of them sit inside the axis.
   const ls = [...m.labels].sort((a, b) => a.left - b.left);
@@ -234,6 +235,9 @@ async function expectTidyNumbers(page: Page) {
   expect(apart).toBe(true);
   // No number overflows its cell.
   for (const over of m.cells) expect(over).toBeLessThanOrEqual(0);
+  // Badges ("Not recommended", "Fastest") stay on one line.
+  expect(m.badges.length).toBeGreaterThan(0);
+  for (const b of m.badges) expect(b.h, b.t!).toBeLessThan(b.fs * 2.2);
 }
 
 // The numbers widen the drawer to min(660 px, 48vw): these viewports give a 660 and a 440 px drawer.

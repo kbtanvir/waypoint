@@ -212,7 +212,7 @@
   .spread.spacing > div { flex: none; }
   /* The compare panel lays itself out by its own width, not the window's. */
   .compare { container: compare / inline-size; }
-  .cmp { display: grid; grid-template-columns: 124px minmax(0, 1fr) 224px; gap: 12px; align-items: center; }
+  .cmp { display: grid; grid-template-columns: 136px minmax(0, 1fr) 216px; gap: 12px; align-items: center; }
   /* Same box as a route row (border + padding), so the axis spans exactly the tracks under it. */
   .axisrow { margin: 16px 0 4px; padding: 0 10px; border: 1px solid transparent; border-left-width: 4px; }
   .axis { position: relative; height: 16px; color: var(--muted); font-size: var(--fs-label); }
@@ -245,7 +245,9 @@
   .mvals .zero { color: var(--go); }
   .mvals .bad { color: var(--stop); }
   .mvals .ntv { color: var(--nt); }
-  .badge { display: inline-block; font-size: var(--fs-label); font-weight: 800; letter-spacing: 0.8px; padding: 2px 6px; border-radius: 3px; text-transform: uppercase; }
+  .badge { display: inline-block; font-size: var(--fs-label); font-weight: 800; letter-spacing: 0.8px; padding: 2px 6px; border-radius: 3px; text-transform: uppercase; white-space: nowrap; }
+  /* In the compare panel's name column a badge stays on one line: tighter tracking, never wrapped. */
+  .rbtn .badge { letter-spacing: 0.3px; }
   .badge.win { background: var(--go); color: #fff; }
   .badge.out { background: repeating-linear-gradient(135deg, #881337 0 5px, #6b0f2b 5px 8px); color: #fff; }
   .badge.fast { border: 1px solid var(--line); color: var(--muted); }

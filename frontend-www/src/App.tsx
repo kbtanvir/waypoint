@@ -267,7 +267,7 @@ export function App() {
         {noMap && (
           <div className="panel nomap" role="status" data-testid="no-webgl">
             The map needs WebGL, which is off in this browser. Turn on hardware acceleration or try another browser.
-            The route comparison below still works.
+            Route planning still works without it.
           </div>
         )}
 

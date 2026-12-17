@@ -6,6 +6,8 @@ const r2 = (x: number) => Math.round(x * 100) / 100;
 
 /** Measures what the design's performance table measures; attaches the numbers to the report. */
 test('@perf slider swaps stay under 2 ms once warm', async ({ page }, info) => {
+  // Timings only mean something on a real GPU; on a busy machine with software WebGL they are noise.
+  test.skip(process.env.TEST_GPU !== '1', 'performance runs need TEST_GPU=1');
   await boot(page);
   await page.waitForFunction(() => window.__perf.warmWallMs > 0, null, { timeout: 30_000 });
   const p0 = await page.evaluate(() => ({ ...window.__perf }));
