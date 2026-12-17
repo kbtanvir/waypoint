@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { TripInputRequest, TripResponse } from '../api/generated/waypoint';
 import { clockSpan, clockZ, duration, fmtDepart, fmtInt, fromZonedInput, routeNo, toZonedInput, zoneAbbr } from '../core/format';
-import { pill, PILLS, STATUS_TEXT, zoneAtMile } from '../core/words';
+import { outlook, pill, PILLS, STATUS_TEXT, zoneAtMile } from '../core/words';
 import { LEVEL_COLORS } from '../core/rules';
 import { AlertIcon, CheckIcon, ClockIcon, RouteIcon } from './icons';
 
@@ -80,7 +80,7 @@ export function DecisionCard({ plan, input, selected, demoAvailable, drawerOpen,
             <RouteIcon /><span>Only {plan.routes.length === 2 ? 'two distinct routes' : 'one route'} found for this trip.</span>
           </p>
         )}
-        {demoAvailable && !input.demo && plan.routes.every((r) => r.brief.state === 'go') && (
+        {demoAvailable && !input.demo && plan.routes.every((r) => outlook(r, departMs, dz).kind === 'clear') && (
           <p className="fewer calm" data-testid="calm-hint">
             <CheckIcon /><span>Calm weather on this trip. <button className="linkish inline" onClick={() => onEdit({ demo: true })}>Try the demo storm</button> to see how risk changes the pick.</span>
           </p>
