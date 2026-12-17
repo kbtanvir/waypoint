@@ -9,7 +9,7 @@ import { WeatherField } from './app/weather';
 import { HOUR_MS } from './core/format';
 import type { Layer } from './core/ramps';
 import { MapController, type Padding } from './map/controller';
-import { DecisionCard } from './ui/DecisionCard';
+import { RoutePanel } from './ui/RoutePanel';
 import { Drawer } from './ui/Drawer';
 import { Inspector } from './ui/Inspector';
 import { LayerPanel } from './ui/LayerPanel';
@@ -27,11 +27,11 @@ const bottomOf = (stage: DOMRect, sel: string) => {
 /** Waits before each retry of a failed heatmap request: soon at first, then backing off. */
 const FRAMES_RETRY_MS = [3000, 6000, 12000, 30000, 60000];
 
-function freePadding(phone: boolean, drawer: boolean, numbersOpen: boolean): Padding {
+function freePadding(phone: boolean, drawer: boolean): Padding {
   const stage = document.querySelector('.stage')!.getBoundingClientRect();
   if (!phone) {
-    const dw = Math.min(numbersOpen ? 660 : 440, stage.width * 0.48);
-    // Left of the free area: the decision card's measured right edge, plus room for the
+    const dw = Math.min(660, stage.width * 0.48);
+    // Left of the free area: the route panel's measured right edge, plus room for the
     // origin's label, which is centred under its dot. Right: the legend or the drawer, plus
     // room for the destination's label.
     const card = document.getElementById('decide')?.getBoundingClientRect();
@@ -44,7 +44,7 @@ function freePadding(phone: boolean, drawer: boolean, numbersOpen: boolean): Pad
     return { left: cardRight + room, top, bottom: 84, right: panelRight + room };
   }
   const top = Math.max(bottomOf(stage, '.layers'), bottomOf(stage, '.scale')) + 8;
-  // One bottom sheet at a time: the decision card, or the inspector in its place.
+  // One bottom sheet at a time: the route panel, or the inspector in its place.
   const dec = (document.getElementById('decide') ?? document.querySelector('.inspect:not(.docked)'))?.getBoundingClientRect();
   const free = dec && dec.height ? dec.top - stage.top - 8 : stage.height - 64;
   return { left: 46, right: 90, top, bottom: stage.height - Math.max(free, top + 120) };
@@ -65,7 +65,6 @@ export function App() {
   const [heatOn, setHeatOn] = useState(true);
   const [rainUnit, setRainUnit] = useState<'in' | 'mm'>(links.mm ? 'mm' : 'in');
   const [drawer, setDrawer] = useState(links.drawer);
-  const [numbersOpen, setNumbersOpen] = useState(links.rules);
   const [rulesOpen, setRulesOpen] = useState(links.rules);
   const [playing, setPlaying] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -84,6 +83,9 @@ export function App() {
   const firstPlan = useRef(true), framesKey = useRef(''), focusSeg = useRef(false), loadEditT0 = useRef(0);
 
   const select = useCallback((i: number) => { setSelected(i); setCp(-1); }, []);
+  // The route whose Details opened the numbers: focus goes back to its badge on close.
+  const detailsFrom = useRef(-1);
+  const openDetails = useCallback((i: number) => { detailsFrom.current = i; select(i); setDrawer(true); }, [select]);
   const inspect = useCallback((i: number, j: number, focus = false) => { setSelected(i); setCp(j); focusSeg.current = focus; }, []);
 
   // ---- map ----
@@ -196,13 +198,13 @@ export function App() {
   }, [dark]);
 
   // ---- framing: fit the corridor into the free area, refit when that area changes ----
-  // On phones the inspector takes the decision sheet's place (one bottom sheet at a time).
+  // On phones the inspector takes the route sheet's place (one bottom sheet at a time).
   const inspectorSheet = phone && cp >= 0 && !drawer;
   const fit = useCallback(() => {
     if (!ctl.current || !plan) return;
     ctl.current.resize();
-    ctl.current.fit(freePadding(phone, drawer, numbersOpen));
-  }, [plan, phone, drawer, numbersOpen, inspectorSheet]); // eslint-disable-line react-hooks/exhaustive-deps
+    ctl.current.fit(freePadding(phone, drawer));
+  }, [plan, phone, drawer, inspectorSheet]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { requestAnimationFrame(fit); }, [fit]);
   useEffect(() => {
     let t = 0;
@@ -221,7 +223,11 @@ export function App() {
     focusSeg.current = false;
     document.querySelector<HTMLElement>(`.seg[data-route="${selected}"][data-cp="${cp}"]`)?.focus();
   }, [selected, cp]);
-  const closeDrawer = useCallback(() => { setDrawer(false); requestAnimationFrame(() => document.getElementById('why')?.focus()); }, []);
+  const closeDrawer = useCallback(() => {
+    setDrawer(false);
+    const i = detailsFrom.current >= 0 ? detailsFrom.current : selected;
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-details="${i}"]`)?.focus());
+  }, [selected]);
   const closeInspector = useCallback(() => {
     const seg = document.querySelector<HTMLElement>(`.seg[data-route="${selected}"][data-cp="${cp}"]`);
     setCp(-1);
@@ -255,7 +261,7 @@ export function App() {
   );
 
   return (
-    <div className={`app${drawer ? ' drawer-open' : ''}${numbersOpen ? ' numbers-open' : ''}`}>
+    <div className={`app${drawer ? ' drawer-open' : ''}`}>
       <header className="topbar">
         <div className="brand">◈ WAYPOINT</div>
         <button className="icon" aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'} onClick={() => setDark(!dark)}>{dark ? '☀' : '☾'}</button>
@@ -272,8 +278,8 @@ export function App() {
         )}
 
         {plan && input && !inspectorSheet && (
-          <DecisionCard plan={plan} input={input} selected={selected} demoAvailable={serverLive} drawerOpen={drawer} collapsed={collapsed} onCollapse={setCollapsed}
-            onEdit={onEdit} onBack={() => select(plan.recommendation.winner)} onToggleDrawer={() => (drawer ? closeDrawer() : setDrawer(true))} />
+          <RoutePanel plan={plan} input={input} selected={selected} demoAvailable={serverLive} detailsOpen={drawer ? selected : -1}
+            collapsed={collapsed} onCollapse={setCollapsed} onEdit={onEdit} onSelect={select} onDetails={(i) => (drawer && i === selected ? closeDrawer() : openDetails(i))} />
         )}
         {!noMap && <LayerPanel layer={layer} heatOn={heatOn} rainUnit={rainUnit} loadLb={input?.loadLb ?? 0}
           onLayer={setLayer} onHeat={setHeatOn} onRainUnit={setRainUnit} />}
@@ -283,9 +289,9 @@ export function App() {
         {/* With the drawer open the inspector docks inside it as a bottom pane, so the two never overlap. */}
         {plan && cp >= 0 && plan.routes[selected]?.checkpoints[cp] && !drawer && inspector(false)}
         {plan && drawer && (
-          <Drawer plan={plan} selected={selected} cp={cp} numbersOpen={numbersOpen} rulesOpen={rulesOpen}
+          <Drawer plan={plan} selected={selected} cp={cp} rulesOpen={rulesOpen}
             onClose={closeDrawer} onSelect={select} onInspect={inspect} onSpacing={(s) => onEdit({ spacingMi: s })}
-            onNumbers={setNumbersOpen} onRules={setRulesOpen}>
+            onRules={setRulesOpen}>
             {cp >= 0 && plan.routes[selected]?.checkpoints[cp] && inspector(true)}
           </Drawer>
         )}

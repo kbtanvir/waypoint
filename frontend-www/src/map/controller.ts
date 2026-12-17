@@ -161,6 +161,9 @@ export class MapController {
       paint: { 'line-color': t.casing, 'line-opacity': 0.45, 'line-width': 5.5 } });
     m.addLayer({ id: 'other-line', type: 'line', source: 'routes', filter: notSel, layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': t.hi, 'line-opacity': 0.55, 'line-width': 2.5, 'line-dasharray': [2.5, 2] } });
+    // The selected route wears the accent as an outer ring, the same accent as its card.
+    m.addLayer({ id: 'sel-accent', type: 'line', source: 'sel', layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': t.accent, 'line-opacity': 0.95, 'line-width': 15 } });
     m.addLayer({ id: 'sel-case', type: 'line', source: 'sel', layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': t.casing, 'line-opacity': 0.8, 'line-width': 11 } });
     m.addLayer({ id: 'halo', type: 'line', source: 'halo', layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -220,7 +223,7 @@ export class MapController {
   }
 
   private ours(id: string) {
-    return ['field', 'other-case', 'other-line', 'sel-case', 'halo', 'sel-line', 'sel-segs', 'sel-segs-hatch', 'route-hit', 'ends', 'cp-dots', 'cp-hit'].includes(id);
+    return ['field', 'other-case', 'other-line', 'sel-accent', 'sel-case', 'halo', 'sel-line', 'sel-segs', 'sel-segs-hatch', 'route-hit', 'ends', 'cp-dots', 'cp-hit'].includes(id);
   }
 
   // ---- weather field ------------------------------------------------------------------------

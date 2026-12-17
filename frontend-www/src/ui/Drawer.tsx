@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Route, TripResponse } from '../api/generated/waypoint';
-import { clock, clockSpan, clockZ, duration, HOUR_MS, routeNo, zoneAbbr } from '../core/format';
+import { clockZ, HOUR_MS, routeNo } from '../core/format';
 import { LEVELS, LOAD_RULES, THRESHOLDS } from '../core/rules';
-import { ADVICE, arrivalMs, badStretches, criterionText, lowerFirst, outlook, pill, PILLS, plainHazard, stretchText, verdict, zoneAtMile } from '../core/words';
+import { arrivalMs, criterionText } from '../core/words';
 import { hourStore } from '../app/store';
 import { axisTicks } from './axis';
 
@@ -10,13 +10,11 @@ type Props = {
   plan: TripResponse;
   selected: number;
   cp: number;
-  numbersOpen: boolean;
   rulesOpen: boolean;
   onClose(): void;
   onSelect(i: number): void;
   onInspect(i: number, j: number, focus?: boolean): void;
   onSpacing(s: 10 | 25 | 50): void;
-  onNumbers(open: boolean): void;
   onRules(open: boolean): void;
   /** The checkpoint inspector, docked as the drawer's bottom pane while both are open. */
   children?: React.ReactNode;
@@ -29,55 +27,17 @@ const CRITERIA = [
   { key: 'mins', label: 'TIME', head: 'Time', title: '4th: shortest drive time' },
 ];
 
-/** "Why this route": plain language first, every number behind "Show all the numbers". */
+/** The right panel, opened by a route's Details: every number behind the recommendation. */
 export function Drawer(p: Props) {
-  const { plan, selected } = p, routes = plan.routes, rec = plan.recommendation;
-  const departMs = Date.parse(plan.trip.departAt), ref = useRef<HTMLElement>(null);
+  const { plan } = p, rec = plan.recommendation;
+  const ref = useRef<HTMLElement>(null);
   useEffect(() => ref.current?.focus(), []);
-
-  const oz = plan.trip.origin.zone, dz = plan.trip.destination.zone;
-  const sel = routes[selected], bad = badStretches(sel, departMs, dz), arrive = arrivalMs(sel, departMs);
-  const look = outlook(sel, departMs, dz);
-  const leaveSub = look.kind === 'clear' ? 'No bad weather expected on this route.'
-    : look.kind === 'moderate' ? `At worst: ${lowerFirst(stretchText(look.stretch, departMs))}.` : '';
-  const rows: { ms: number; zone: string; level: number; title: string; sub?: string }[] = [
-    { ms: departMs, zone: oz, level: 0, title: `Leave ${plan.trip.origin.label}`, sub: leaveSub },
-  ];
-  bad.forEach((s, k) => {
-    rows.push({ ms: s.fromMs, zone: s.fromZone, level: s.cp.risk.level, title: plainHazard(s.cp), sub: ADVICE[s.cp.risk.level] });
-    if (s.toMs < arrive - 60e3 && (!bad[k + 1] || bad[k + 1].fromMs > s.toMs + 60e3)) rows.push({ ms: s.toMs, zone: s.toZone, level: 0, title: 'Weather gets better' });
-  });
-  rows.push({ ms: arrive, zone: dz, level: 0, title: `Arrive in ${plan.trip.destination.label}` });
 
   return (
     <section className="drawer" id="drawer" aria-labelledby="drawerTitle" tabIndex={-1} ref={ref} data-testid="drawer">
       <div className="dscroll">
-      <div className="spread"><h2 id="drawerTitle">Why this route</h2><button aria-label="Close details" onClick={p.onClose}>×</button></div>
-      <p className="verdict">{verdict(routes, rec, plan.trip.destination.label)}</p>
-      <div className="proutes">
-        {routes.map((r, i) => {
-          const ds = pill(r, departMs, dz), w = r.brief.watch;
-          const worst = w ? r.checkpoints[w.checkpointIndex] : null;
-          const o = outlook(r, departMs, dz);
-          const what = w && worst ? `${plainHazard(worst)}, ${clockSpan(Date.parse(w.fromAt), zoneAtMile(r, w.fromMile, dz), Date.parse(w.toAt), zoneAtMile(r, w.toMile, dz), departMs)}`
-            : o.kind === 'clear' ? 'No bad weather on the way' : stretchText(o.stretch, departMs);
-          return (
-            <button key={r.id} className="proute" aria-current={i === selected} onClick={() => p.onSelect(i)}>
-              <span className="top"><span><b>{r.name}</b>{i === rec.winner && <span className="best">★ Best</span>}</span><span className={`st ${ds}`}>{PILLS[ds]}</span></span>
-              <span className="when">Arrive {clockZ(arrivalMs(r, departMs), dz, departMs)} · {duration(r.durationMin)}</span>
-              <span className="what">{what}</span>
-            </button>
-          );
-        })}
-      </div>
-      <div className="micro">Your drive on {sel.name}</div>
-      <ol className="drive">
-        {rows.map((r, k) => (
-          <li key={k}><time>{clock(r.ms, r.zone, departMs)}{(k === 0 || zoneAbbr(r.ms, r.zone) !== zoneAbbr(rows[k - 1].ms, rows[k - 1].zone)) && <small> {zoneAbbr(r.ms, r.zone)}</small>}</time><i className={`l${r.level}`} /><div><b>{r.title}</b>{r.sub && <span>{r.sub}</span>}</div></li>
-        ))}
-      </ol>
-      <details className="numbers" open={p.numbersOpen} onToggle={(e) => p.onNumbers((e.target as HTMLDetailsElement).open)}>
-        <summary>Show all the numbers</summary>
+      <div className="spread"><h2 id="drawerTitle">All the numbers</h2><button aria-label="Close the numbers" onClick={p.onClose}>×</button></div>
+      <div className="numbers">
         <p className="why">{rec.why}</p>
         <p className="why2">{rec.excluded.join(' ')}</p>
         <div className="spread spacing" style={{ marginTop: 14 }}>
@@ -93,7 +53,7 @@ export function Drawer(p: Props) {
         </div>
         <Compare {...p} />
         <Legend rulesOpen={p.rulesOpen} onRules={p.onRules} />
-      </details>
+      </div>
       </div>
       {p.children}
     </section>

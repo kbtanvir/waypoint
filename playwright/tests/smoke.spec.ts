@@ -3,8 +3,8 @@ import { boot } from './helpers';
 
 test('boot: the recommended route and its state are the first thing on screen', async ({ page }) => {
   await boot(page);
-  await expect(page.getByTestId('status')).toHaveText('Recommended route');
   await expect(page.getByTestId('route-name')).toHaveText('Direct');
+  await expect(page.locator('.rcard.on .best')).toHaveText('★ Best');
   await expect(page.getByTestId('drive-state')).toHaveText('Caution');
   await expect(page.getByTestId('reason')).toHaveText('Avoids the 53 mph gusts on the Northern route (lakeshore).');
   // Leaving Chicago at 08:00 CT, the browser in Tokyo: arrival is Detroit's local time.
@@ -35,32 +35,94 @@ test('a 45,000 lb load turns the Direct squall Severe, so Southern wins', async 
   await boot(page);
   await page.getByLabel('Load weight (lb)').fill('45000');
   await expect(page.getByTestId('route-name')).toHaveText('Southern');
-  await expect(page.getByTestId('status')).toHaveText('Recommended route');
+  await expect(page.locator('.rcard.on .best')).toHaveText('★ Best');
   await expect(page.getByTestId('reason')).toHaveText(/^Avoids the 53 mph gusts on the Northern route/);
 });
 
 test('departing into the cold front: no safe route', async ({ page }) => {
   await boot(page, '?dep=22');
-  await expect(page.getByTestId('status')).toHaveText('No safe route right now');
+  await expect(page.getByTestId('verdict')).toHaveText(/^Don't drive yet\./);
   await expect(page.getByTestId('drive-state')).toHaveText('No travel');
   await expect(page.getByTestId('reason')).toHaveText(/Every route crosses No Travel weather/);
 });
 
-test('selecting another route explains what it loses on, and comes back', async ({ page }) => {
+test('selecting another route on the map explains what it loses on, and its card comes back', async ({ page }) => {
   await boot(page);
   await page.getByRole('button', { name: /Southern · 18 min slower/ }).click();
-  await expect(page.getByTestId('status')).toHaveText('Alternative route');
+  await expect(page.getByRole('radio', { name: 'Southern' })).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByTestId('reason')).toHaveText('More high-risk miles than Direct (100 vs 50).');
-  await page.getByRole('button', { name: '← Recommended' }).click();
+  await expect(page.locator('.rcard.on .best')).toHaveCount(0);
+  await page.getByRole('radio', { name: 'Direct' }).click();
   await expect(page.getByTestId('route-name')).toHaveText('Direct');
+});
+
+test('clicking a card selects its route, on the map too', async ({ page }) => {
+  await boot(page);
+  await expect(page.locator('.tag', { hasText: 'Southern' })).toHaveCount(1);
+  await page.locator('.rcard[data-route="2"]').click({ position: { x: 40, y: 40 } });
+  await expect(page.getByRole('radio', { name: 'Southern' })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('radio', { name: 'Direct' })).toHaveAttribute('aria-checked', 'false');
+  await expect(page.locator('.rcard.on')).toHaveAttribute('data-route', '2');
+  // The map follows: Southern is the drawn route now, so its tag is gone and Direct has one.
+  await expect(page.locator('.tag', { hasText: 'Southern' })).toHaveCount(0);
+  await expect(page.locator('.tag', { hasText: 'Direct' })).toHaveCount(1);
+  await expect(page.getByTestId('drive')).toContainText('Arrive in Detroit, MI');
+  await expect(page.locator('.micro', { hasText: 'Your drive on Southern' })).toBeVisible();
+});
+
+test('the route cards are a radio group: arrow keys move the selection', async ({ page }) => {
+  await boot(page);
+  await expect(page.getByRole('radiogroup', { name: 'Routes' })).toBeVisible();
+  const direct = page.getByRole('radio', { name: 'Direct' });
+  await direct.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('radio', { name: 'Southern' })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('radio', { name: 'Southern' })).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await expect(page.getByRole('radio', { name: 'Northern' })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('route-name')).toHaveText('Northern');
+  await page.keyboard.press('End');
+  await expect(page.getByRole('radio', { name: 'Southern' })).toBeFocused();
+  // Only the checked radio is in the tab order.
+  await expect(page.locator('.rpick[tabindex="0"]')).toHaveCount(1);
+});
+
+test('Details opens the full-height numbers for that route, and Esc returns to it', async ({ page }) => {
+  await boot(page);
+  const details = page.locator('[data-details="2"]');
+  await expect(details).toHaveText('Details');
+  await details.click();
+  const drawer = page.getByTestId('drawer');
+  await expect(drawer.getByRole('heading', { name: 'All the numbers' })).toBeVisible();
+  await expect(details).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('radio', { name: 'Southern' })).toHaveAttribute('aria-checked', 'true');
+  await expect(drawer.locator('.rrow.selected')).toContainText('Southern');
+  await expect(drawer.locator('.mvals .decider')).toHaveCount(2);
+  const stage = (await page.locator('.stage').boundingBox())!, d = (await drawer.boundingBox())!;
+  expect(Math.abs(d.y - stage.y)).toBeLessThan(1);
+  expect(Math.abs(d.height - stage.height)).toBeLessThan(1);
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
+  await expect(details).toBeFocused();
+  await expect(details).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('no separate "Recommended" button or details link: the cards carry it', async ({ page }) => {
+  await boot(page, '?route=3');
+  await expect(page.getByRole('button', { name: /Recommended/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Why this route/ })).toHaveCount(0);
+  await expect(page.getByTestId('route-card')).toHaveCount(3);
+  await expect(page.getByRole('button', { name: /^Details: all the numbers for / })).toHaveCount(3);
+  await expect(page.getByRole('button', { name: 'Start this route' })).toHaveCount(1);
 });
 
 test('deep links open the drawer with the numbers and the rules', async ({ page }) => {
   await boot(page, '?drawer&rules&spacing=10');
   const drawer = page.getByTestId('drawer');
   await expect(drawer).toBeVisible();
-  await expect(drawer.getByRole('heading', { name: 'Why this route' })).toBeVisible();
-  await expect(drawer.getByText("Take the Direct route. It's your safest way to Detroit, MI.")).toBeVisible();
+  await expect(drawer.getByRole('heading', { name: 'All the numbers' })).toBeVisible();
+  await expect(page.getByTestId('verdict')).toHaveText(/^Take the Direct route\. It's your safest way to Detroit, MI\. /);
   await expect(drawer.getByText('Route 02: 0 severe mi on both; ties broken on high miles (50 mi vs 100 mi on Route 03).')).toBeVisible();
   await expect(drawer.getByText('Each band includes its lower bound', { exact: false })).toBeVisible();
   await expect(drawer.getByRole('button', { name: '10 mi' })).toHaveAttribute('aria-pressed', 'true');
@@ -166,6 +228,40 @@ test('@phone the sheet collapses to a one-line peek and the map takes the space'
   await expect(peek).toHaveCount(0);
 });
 
+test('@phone the route sheet fits a 390 px phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await boot(page, '?dep=6'); // the widest pills: No travel, Caution, Moderate risk
+  const sheet = page.locator('#decide');
+  const m = await sheet.evaluate((root) => {
+    const box = (e: Element) => e.getBoundingClientRect();
+    const cards = [...root.querySelectorAll('.rcard')].map((c) => {
+      const top = c.querySelector('.rtop')!, st = c.querySelector('.st')!, d = c.querySelector('.details')!;
+      return { card: box(c).toJSON(), top: box(top).height, st: box(st).toJSON(), d: box(d).toJSON() };
+    });
+    return { sheet: box(root).toJSON(), over: root.scrollWidth - root.clientWidth, cards };
+  });
+  expect(m.sheet.left).toBeGreaterThanOrEqual(0);
+  expect(m.sheet.right).toBeLessThanOrEqual(390);
+  expect(m.over).toBeLessThanOrEqual(0);
+  for (const c of m.cards) {
+    // One row: pill and Details side by side, the same height, a gap between, inside the card.
+    expect(c.top).toBeLessThan(c.st.height * 2);
+    expect(Math.abs(c.st.height - c.d.height)).toBeLessThan(1);
+    expect(Math.abs(c.st.top - c.d.top)).toBeLessThan(1);
+    expect(c.d.left - c.st.right).toBeGreaterThanOrEqual(6);
+    expect(c.d.right).toBeLessThanOrEqual(c.card.right);
+  }
+  // Details answers a finger 44 px tall: its hit area reaches past the badge.
+  const d = page.locator('[data-details="2"]');
+  await d.scrollIntoViewIfNeeded();
+  const b = (await d.boundingBox())!;
+  const hits = await page.evaluate(({ x, ys }) => ys.map((y) => (document.elementFromPoint(x, y) as HTMLElement | null)?.dataset.details ?? null),
+    { x: b.x + b.width / 2, ys: [b.y + b.height / 2 - 21, b.y + b.height / 2 + 21] });
+  expect(hits).toEqual(['2', '2']);
+  // The selected card is in view inside the sheet.
+  await expect(page.locator('.rcard.on')).toBeInViewport({ ratio: 0.5 });
+});
+
 /** Every map label, tag and the truck: no two boxes may intersect. */
 async function expectNoLabelOverlap(page: import('@playwright/test').Page) {
   await expect(page.locator('.city')).toHaveCount(2); // the map's own markers arrive with the style
@@ -194,7 +290,7 @@ for (const query of ['', '?layer=risk&route=1&cp=1.3', '?route=3']) {
 
 /** The numbers panel: axis labels clear each other, headers stay on one line, tracks span the axis. */
 async function expectTidyNumbers(page: Page) {
-  const panel = page.getByTestId('drawer').locator('details.numbers');
+  const panel = page.getByTestId('drawer').locator('.numbers');
   await expect(panel.locator('.axis span').first()).toBeVisible();
   await expect(panel.locator('.axis span.end')).toHaveCount(1);
   await panel.locator('.compare').scrollIntoViewIfNeeded();
@@ -318,11 +414,11 @@ async function expectWorksWithoutMap(page: Page) {
   await withoutWebGL(page);
   await page.goto('/?drawer&rules');
   await expect(page.getByTestId('no-webgl')).toHaveText(/The map needs WebGL, which is off in this browser\./);
-  // The trip still plans: the decision card, the drawer and the numbers all render.
+  // The trip still plans: the route panel and the numbers both render.
   await expect(page.getByTestId('route-name')).toHaveText('Direct');
   await expect(page.getByTestId('drive-state')).toHaveText('Caution');
   const drawer = page.getByTestId('drawer');
-  await expect(drawer.getByRole('heading', { name: 'Why this route' })).toBeVisible();
+  await expect(drawer.getByRole('heading', { name: 'All the numbers' })).toBeVisible();
   await expect(drawer.locator('.seg[data-route="0"]').first()).toBeAttached();
   await expect(page.getByTestId('crash')).toHaveCount(0);
   await expect(page.locator('.maplibregl-canvas')).toHaveCount(0);
@@ -402,25 +498,25 @@ test('the ?demo deep link opens straight into the demo storm on a live server', 
 
 test('a calm trip that ties on risk says so, not "safest"', async ({ page }) => {
   await asLiveServer(page);
-  await page.goto('/?drawer');
-  const drawer = page.getByTestId('drawer');
-  await expect(drawer.locator('.verdict')).toHaveText("Take the Northern route. It's as safe as the others, and the fastest.");
-  await expect(drawer.getByText(/safest way/)).toHaveCount(0);
-  await expect(drawer.locator('.proute .what')).toHaveText(['No bad weather on the way', 'No bad weather on the way', 'No bad weather on the way']);
-  await expect(drawer.locator('.proute .st')).toHaveText(['Low risk', 'Low risk', 'Low risk']);
+  await page.goto('/');
+  const panel = page.locator('#decide');
+  await expect(page.getByTestId('verdict')).toHaveText("Take the Northern route. It's as safe as the others, and the fastest.");
+  await expect(panel.getByText(/safest way/)).toHaveCount(0);
+  await expect(panel.locator('.rcard .what')).toHaveText(['No bad weather on the way', 'No bad weather on the way', 'No bad weather on the way']);
+  await expect(panel.locator('.rcard .st')).toHaveText(['Low risk', 'Low risk', 'Low risk']);
   await expect(page.getByTestId('drive-state')).toHaveText('Low risk');
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
 test('a route with only Moderate weather names it, never "No bad weather"', async ({ page }) => {
   // Six hours on, the storm has moved off the Southern route but left a Moderate stretch.
-  await boot(page, '?dep=6&drawer');
-  const drawer = page.getByTestId('drawer');
+  await boot(page, '?dep=6');
+  const drawer = page.locator('#decide');
   await expect(page.getByTestId('route-name')).toHaveText('Southern');
   // Go by the server's rules, but not Low the whole way: the pill says Moderate.
   await expect(page.getByTestId('drive-state')).toHaveText('Moderate risk');
   await expect(page.getByTestId('drive-state')).toHaveClass(/\bmoderate\b/);
-  const southern = drawer.locator('.proute').filter({ hasText: 'Southern' });
+  const southern = drawer.locator('.rcard').filter({ hasText: 'Southern' });
   await expect(southern.locator('.st')).toHaveText('Moderate risk');
   await expect(drawer.getByText('Low risk', { exact: true })).toHaveCount(0);
   await expect(southern.locator('.what')).toHaveText(/^Some (wind|rain|snow).*, \d\d:\d\d–\d\d:\d\d ET$/);
