@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Route, TripInputRequest, TripResponse } from '../api/generated/waypoint';
 import { clock, clockSpan, clockZ, duration, fmtDepart, fmtInt, fromZonedInput, routeNo, toZonedInput, zoneAbbr } from '../core/format';
-import { ADVICE, arrivalMs, badStretches, lowerFirst, outlook, pill, PILLS, plainHazard, stretchText, verdict, zoneAtMile } from '../core/words';
+import { ADVICE, arrivalMs, badStretches, lowerFirst, outlook, pill, PILLS, plainHazard, stretchText, zoneAtMile } from '../core/words';
 import { LEVEL_COLORS } from '../core/rules';
 import { AlertIcon, CheckIcon, RouteIcon } from './icons';
 
@@ -20,7 +20,7 @@ type Props = {
   onDetails(i: number): void;
 };
 
-/** The left panel: the trip, the verdict, every route as a card, and the drive on the selected one. */
+/** The left panel: the trip, every route as a card, and the drive on the selected one. */
 export function RoutePanel({ plan, input, selected, demoAvailable, detailsOpen, collapsed, onCollapse, onEdit, onSelect, onDetails }: Props) {
   const [editorOpen, setEditorOpen] = useState(false);
   const [note, setNote] = useState('');
@@ -74,7 +74,6 @@ export function RoutePanel({ plan, input, selected, demoAvailable, detailsOpen, 
         </button>
         <TripEditor input={input} zone={oz} fake={plan.meta.routing === 'fake'} demoAvailable={demoAvailable} open={editorOpen} onEdit={onEdit} onDone={() => setEditorOpen(false)} />
 
-        <p className="verdict" data-testid="verdict">{verdict(routes, rec, plan.trip.destination.label)}</p>
         {routes.length < 3 && (
           <p className="fewer" data-testid="fewer-routes">
             <RouteIcon /><span>Only {routes.length === 2 ? 'two distinct routes' : 'one route'} found for this trip.</span>

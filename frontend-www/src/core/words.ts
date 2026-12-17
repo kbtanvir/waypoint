@@ -96,36 +96,6 @@ export function pill(route: Route, departMs: number, destZone: string): Pill {
 export const stretchText = (s: Stretch, departMs: number) =>
   `${plainHazard(s.cp)}, ${clockSpan(s.fromMs, s.fromZone, s.toMs, s.toZone, departMs)}`;
 
-const fasterBut = (f: Route, d: number) => f.summary.noTravelMi > 0
-  ? ` ${f.name} is ${d} min faster, but it has ${lowerFirst(plainHazard(worstCheckpoint(f.checkpoints)))}.`
-  : ` ${f.name} is ${d} min faster, but the weather on it is worse.`;
-
-const nameList = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
-
-const sameRisk = (a: Route, b: Route) =>
-  a.summary.noTravelMi === b.summary.noTravelMi && a.summary.severeMi === b.summary.severeMi
-  && a.summary.highMi === b.summary.highMi && a.summary.avgRisk === b.summary.avgRisk;
-
-/** The one-sentence verdict at the top of "Why this route". */
-export function verdict(routes: Route[], rec: Recommendation, destination: string): string {
-  if (rec.winner < 0) return "Don't drive yet. Every route has dangerous weather while you'd be on it. Try leaving later, or carrying less weight.";
-  const w = routes[rec.winner];
-  const f = routes.reduce((m, r) => (r.durationMin < m.durationMin ? r : m));
-  // Routes as safe as the winner on every risk count: the pick came down to time, not risk.
-  const peers = routes.filter((r, i) => i !== rec.winner && sameRisk(r, w));
-  if (peers.length) {
-    const who = peers.length === routes.length - 1 && peers.length > 1 ? 'as safe as the others' : `joint safest with ${nameList(peers.map((r) => r.name))}`;
-    const v = `Take the ${w.name} route. It's ${who}`;
-    if (f.durationMin === w.durationMin) return v + (routes.some((r, i) => i !== rec.winner && r.durationMin === w.durationMin) ? ', and as fast as any.' : ', and the fastest.');
-    const d = Math.round(w.durationMin - f.durationMin);
-    return v + `, and ${peers.length === 1 ? 'faster' : 'the fastest of them'}.${fasterBut(f, d)}`;
-  }
-  let v = `Take the ${w.name} route. It's your safest way to ${destination}.`;
-  if (f.durationMin === w.durationMin) return v + " It's the fastest one too.";
-  const d = Math.round(w.durationMin - f.durationMin);
-  return v + fasterBut(f, d);
-}
-
 /** The tag on narrow maps: name, time difference and the No Travel mark, without the weather words. */
 export function routeTagShort(routes: Route[], rec: Recommendation, i: number, selected: number): string {
   const r = routes[i], dm = r.durationMin - routes[selected].durationMin;

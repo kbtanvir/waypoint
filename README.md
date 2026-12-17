@@ -204,8 +204,8 @@ playwright/     browser tests against the running app
 - **The slider never touches the network or React.** The hour lives in a small store, and the
   field, the truck marker, the glow and the numbers panel's cursors read it directly. Hours not yet
   shown are prepared in idle time, in 6 ms slices.
-- **One route panel.** The left panel holds the trip, the verdict, a card per route and the
-  drive on the selected one. The cards are a radio group: click one, or use the arrow keys,
+- **One route panel.** The left panel holds the trip, a card per route and the drive
+  on the selected one. ★ Best and the selected card's reason line say why it wins. The cards are a radio group: click one, or use the arrow keys,
   and the map follows. The selected card and its line on the map share one accent. Each
   card's Details opens every number behind the pick on the right, at full height; Esc closes
   it and returns focus to that Details.
@@ -215,13 +215,13 @@ playwright/     browser tests against the running app
   the panels leave free, measured from the panels themselves.
 - **Chrome stays slim.** A 40 px header, a compact layer bar, and a legend that is one row
   (name, unit, colour bands) until you tap it for the labelled bands. Text follows one type
-  scale: verdict, route name, then arrival, then reason, then details.
+  scale: route name, then arrival, then reason, then details.
 
 ## Tests
 
 | Command | What | Needs |
 |---|---|---|
-| `pnpm test` | pytest (89): rules, the recommendation, geometry, time zones, the demo scenario, the live router's route building, the weather service's retries and shared cache, and the demo switch on a live-configured server (which must never reach the live services), against stand-in services. Then a TypeScript typecheck and vitest (70): the same rule vectors, field sampling, ramps, zoned clock times, the compare panel's time axis, the wording for Moderate-only routes and for routes tied on risk | nothing running |
+| `pnpm test` | pytest (89): rules, the recommendation, geometry, time zones, the demo scenario, the live router's route building, the weather service's retries and shared cache, and the demo switch on a live-configured server (which must never reach the live services), against stand-in services. Then a TypeScript typecheck and vitest (65): the same rule vectors, field sampling, ramps, zoned clock times, the compare panel's time axis, the wording for Moderate-only routes and the pill on each route | nothing running |
 | `pnpm test:api` | vitest (27): the HTTP API (shapes, validation, the demo story, the demo switch, time zones, frames) | `pnpm dev` |
 | `pnpm test:live` | pytest against the real services, opt-in and never in CI: Chicago → Detroit and Dallas → Denver each give three routes (or an honest two), 25-mile checkpoints, Open-Meteo weather, a recommendation and 49 heatmap frames. It prints the routing calls spent (9 or 10 a trip) and the quota left | `ORS_API_KEY` in `backend/.env` |
 | `pnpm test:e2e` | Playwright (41) on desktop and a Pixel 7 viewport, with the browser set to Tokyo time: the boot recommendation with local arrival time, live vs demo notes, a load flip, no safe route, deep links, the route cards (click, arrow keys, the map following), Details opening the numbers and Esc returning to it, no separate Recommended button, the phone bottom sheet at 390 px, its one-line peek and the inspector taking its place, map labels, tags and the truck never overlapping (three views, both viewports), the note for a trip with only two routes, the routes staying up while a failed weather map quietly retries, the inspector docked in the drawer at two desktop sizes, the numbers panel at two drawer widths and on a phone, a browser with no WebGL, the error page, the demo storm switch and its deep link, Moderate weather never shown as "no bad weather", a calm tie never called "safest", a Moderate trip never called calm, 48 slider hours with zero requests, and a performance check | `pnpm dev` |

@@ -41,8 +41,8 @@ test('a 45,000 lb load turns the Direct squall Severe, so Southern wins', async 
 
 test('departing into the cold front: no safe route', async ({ page }) => {
   await boot(page, '?dep=22');
-  await expect(page.getByTestId('verdict')).toHaveText(/^Don't drive yet\./);
   await expect(page.getByTestId('drive-state')).toHaveText('No travel');
+  await expect(page.locator('#decide .best')).toHaveCount(0);
   await expect(page.getByTestId('reason')).toHaveText(/Every route crosses No Travel weather/);
 });
 
@@ -122,7 +122,8 @@ test('deep links open the drawer with the numbers and the rules', async ({ page 
   const drawer = page.getByTestId('drawer');
   await expect(drawer).toBeVisible();
   await expect(drawer.getByRole('heading', { name: 'All the numbers' })).toBeVisible();
-  await expect(page.getByTestId('verdict')).toHaveText(/^Take the Direct route\. It's your safest way to Detroit, MI\. /);
+  await expect(page.getByTestId('route-name')).toHaveText('Direct');
+  await expect(page.locator('.rcard.on .best')).toHaveText('★ Best');
   await expect(drawer.getByText('Route 02: 0 severe mi on both; ties broken on high miles (50 mi vs 100 mi on Route 03).')).toBeVisible();
   await expect(drawer.getByText('Each band includes its lower bound', { exact: false })).toBeVisible();
   await expect(drawer.getByRole('button', { name: '10 mi' })).toHaveAttribute('aria-pressed', 'true');
@@ -496,12 +497,14 @@ test('the ?demo deep link opens straight into the demo storm on a live server', 
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
-test('a calm trip that ties on risk says so, not "safest"', async ({ page }) => {
+test('a calm trip that ties on risk says so in the reason, not "safest"', async ({ page }) => {
   await asLiveServer(page);
   await page.goto('/');
   const panel = page.locator('#decide');
-  await expect(page.getByTestId('verdict')).toHaveText("Take the Northern route. It's as safe as the others, and the fastest.");
-  await expect(panel.getByText(/safest way/)).toHaveCount(0);
+  await expect(page.getByTestId('route-name')).toHaveText('Northern');
+  await expect(page.locator('.rcard.on .best')).toHaveText('★ Best');
+  await expect(page.getByTestId('reason')).toHaveText(/^Same risk as (Direct|Southern), \d+ min faster\.$/);
+  await expect(panel.getByText(/safest|Don't drive/)).toHaveCount(0);
   await expect(panel.locator('.rcard .what')).toHaveText(['No bad weather on the way', 'No bad weather on the way', 'No bad weather on the way']);
   await expect(panel.locator('.rcard .st')).toHaveText(['Low risk', 'Low risk', 'Low risk']);
   await expect(page.getByTestId('drive-state')).toHaveText('Low risk');

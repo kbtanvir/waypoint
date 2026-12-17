@@ -84,7 +84,7 @@
   .crash .panel { max-width: 360px; display: grid; gap: var(--s2); }
   .crash p { margin: 0; color: var(--muted); font-size: var(--fs-meta); }
 
-  /* route panel: the trip, the verdict, the route cards and the drive */
+  /* route panel: the trip, the route cards and the drive */
   .decide { position: absolute; left: 16px; top: 16px; width: 360px; max-height: calc(100% - 92px); overflow: auto; padding: var(--s3); z-index: 5; }
   .icon { flex: none; display: inline-block; }
   .decide .micro { margin-bottom: var(--s1); }
@@ -277,7 +277,6 @@
   .rulebox { margin-top: 10px; padding: 12px; background: var(--bg); border-radius: 6px; font-size: var(--fs-meta); line-height: 1.5; }
   .rulebox table { border-collapse: collapse; margin: 8px 0; }
   .rulebox th, .rulebox td { padding: 3px 8px 3px 0; text-align: left; }
-  .verdict { font-size: var(--fs-body); font-weight: 500; line-height: 1.5; margin: 0 0 12px; }
   .st { color: #fff; }
   .st.go { background: var(--go); }
   .st.moderate { background: var(--moderate); color: #1c1305; }

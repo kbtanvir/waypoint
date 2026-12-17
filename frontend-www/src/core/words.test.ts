@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Recommendation, Route } from '../api/generated/waypoint';
-import { outlook, pill, PILLS, stretchText, verdict } from './words';
+import type { Route } from '../api/generated/waypoint';
+import { outlook, pill, PILLS, stretchText } from './words';
 
 const DET = 'America/Detroit';
 const depart = Date.parse('2026-12-17T15:00:00Z'); // 10:00 ET
@@ -20,9 +20,6 @@ function route(name: string, levels: number[], durationMin = 268, summary: Parti
     summary: { severeMi: 0, highMi: 0, noTravelMi: 0, avgRisk: 0, mins: durationMin, ...summary },
   } as unknown as Route;
 }
-
-const rec = (winner: number, decidingCriterion: string | null): Recommendation =>
-  ({ winner, decidingCriterion } as unknown as Recommendation);
 
 describe('how bad a route gets', () => {
   it('is clear only when every checkpoint is Low', () => {
@@ -56,34 +53,5 @@ describe('the pill on a route', () => {
   it('Caution and No travel come from the server state unchanged', () => {
     expect(label([0, 1, 2, 0])).toBe('Caution');
     expect(label([0, 4, 0])).toBe('No travel');
-  });
-});
-
-describe('the verdict', () => {
-  it('says "safest" when risk decided the pick', () => {
-    const routes = [route('Northern', [0, 2, 0], 250, { highMi: 25, avgRisk: 0.5 }), route('Direct', [0, 0, 0], 268)];
-    expect(verdict(routes, rec(1, 'high_mi'), 'Detroit, MI'))
-      .toBe("Take the Direct route. It's your safest way to Detroit, MI. Northern is 18 min faster, but the weather on it is worse.");
-  });
-
-  it('a two-way tie on risk is joint safest, and the fastest', () => {
-    const routes = [route('Northern', [0, 0, 0], 343), route('Direct', [0, 0, 0], 268), route('Southern', [0, 1, 0], 286, { avgRisk: 0.3 })];
-    expect(verdict(routes, rec(1, 'mins'), 'Detroit, MI')).toBe("Take the Direct route. It's joint safest with Northern, and the fastest.");
-  });
-
-  it('a two-way tie with a faster, riskier route says so', () => {
-    const routes = [route('Northern', [0, 2, 0], 250, { highMi: 25, avgRisk: 0.5 }), route('Direct', [0, 0, 0], 268), route('Southern', [0, 0, 0], 286)];
-    expect(verdict(routes, rec(1, 'mins'), 'Detroit, MI'))
-      .toBe("Take the Direct route. It's joint safest with Southern, and faster. Northern is 18 min faster, but the weather on it is worse.");
-  });
-
-  it('a three-way tie is as safe as the others', () => {
-    const routes = [route('Northern', [0, 0, 0], 250), route('Direct', [0, 0, 0], 268), route('Southern', [0, 0, 0], 286)];
-    expect(verdict(routes, rec(0, 'mins'), 'Detroit, MI')).toBe("Take the Northern route. It's as safe as the others, and the fastest.");
-  });
-
-  it('a tie with two of three others names both', () => {
-    const routes = [route('A', [0, 0], 250), route('B', [0, 0], 268), route('C', [0, 0], 286), route('D', [2, 0], 240, { highMi: 25, avgRisk: 1 })];
-    expect(verdict(routes, rec(0, 'mins'), 'X')).toBe("Take the A route. It's joint safest with B and C, and the fastest of them. D is 10 min faster, but the weather on it is worse.");
   });
 });
