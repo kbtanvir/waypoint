@@ -44,7 +44,7 @@ is missing.
 ```sh
 pnpm install
 pnpm bootstrap   # creates backend/.env and frontend-www/.env from their examples, syncs Python, installs Chromium for Playwright
-pnpm dev         # API on :5250, app on :3250 (it proxies /api to the API)
+pnpm dev         # API on :5250, app on :3250 (it proxies /api to the API), and a recorded API on :5251 for the tests
 ```
 
 Open <http://127.0.0.1:3250>. To use live data, edit `backend/.env`. Every setting is
@@ -55,11 +55,12 @@ required, and a missing one stops startup with its name. Nothing falls back to a
 1. **Three routes.** Heavy-goods-vehicle routes from the routing API: geometry, distance,
    duration and legs. The API's own alternatives stop at 100 km, so longer trips build them:
    the direct route, then one forced through a via-point to each side of the midpoint. Each
-   side tries three offsets (10%, 18% and 30% of the straight distance) and keeps the fastest
+   side tries two offsets (10% and 18% of the straight distance) and keeps the fastest
    that shares under 80% of its length with a kept route and takes under 1.6× the direct
    time, so a via-point lost in farm roads loses to one near a highway. A side with no such
    variant is dropped, and the route panel then says "Only two distinct routes found for this trip".
-   About 9 routing calls a trip, cached by its places. Routes are named Direct, Northern/Southern (or
+   About 7 routing calls a trip, cached by its places. A third offset (30%) changed no route on
+   any recorded trip, so it was dropped. Routes are named Direct, Northern/Southern (or
    Western/Eastern), each with the highway it uses beyond the direct route.
 2. **Checkpoints.** It puts one every 10, 25 or 50 miles along each route. The ETA at a
    checkpoint adds up the routing API's leg durations up to that mile.
@@ -225,10 +226,21 @@ playwright/     browser tests against the running app
 
 | Command | What | Needs |
 |---|---|---|
-| `pnpm test` | pytest (198): rules, the recommendation (also against a pick by hand on 5,000 random trips full of ties), geometry, time zones, the demo scenario, the live router's route building, every error body and malformed reply it can get, a busy service part way through a trip, live trips for five city pairs through the API (east–west, north–south, short, two routes, across a time zone) with no second routing call when only load, time or spacing change, the crash log, the weather service's retries and shared cache, and the demo switch on a live-configured server (which must never reach the live services), against stand-in services. Then a TypeScript typecheck and vitest (68): the same rule vectors, field sampling, ramps, zoned clock times, the compare panel's time axis, the wording for Moderate-only routes, the pill on each route and when a card shows its reason | nothing running |
-| `pnpm test:api` | vitest (27): the HTTP API (shapes, validation, the demo story, the demo switch, time zones, frames) | `pnpm dev` |
-| `pnpm test:live` | pytest against the real services, opt-in and never in CI: Chicago → Detroit and Dallas → Denver each give three routes (or an honest two), 25-mile checkpoints, Open-Meteo weather, a recommendation and 49 heatmap frames. It prints the routing calls spent (9 or 10 a trip) and the quota left | `ORS_API_KEY` in `backend/.env` |
-| `pnpm test:e2e` | Playwright (42) on desktop and a Pixel 7 viewport, with the browser set to Tokyo time: the boot recommendation with local arrival time, live vs demo notes, a load flip, no safe route and what to do instead, deep links, the route cards (click, arrow keys, the map following), Details opening the numbers and Esc returning to it, no separate Recommended button, the phone bottom sheet at 390 px, its one-line peek and the inspector taking its place, map labels, tags and the truck never overlapping (three views, both viewports), the note for a trip with only two routes, the routes staying up while a failed weather map quietly retries, the inspector docked in the drawer at two desktop sizes, the numbers panel at two drawer widths and on a phone, a browser with no WebGL, the error page, a busy routing service keeping the last plan, the demo storm switch and its deep link, Moderate weather never shown as "no bad weather", a calm tie never called "safest", a Moderate trip never called calm, 48 slider hours with zero requests, and a performance check | `pnpm dev` |
+| `pnpm test` | pytest (257): rules, the recommendation (also against a pick by hand on 5,000 random trips full of ties), geometry, time zones, the demo scenario, the live router's route building, every error body and malformed reply it can get, a busy service part way through a trip, live trips for five city pairs through the API (east–west, north–south, short, two routes, across a time zone), recorded trips for eight real city pairs (every invariant at three spacings, four time zones coast to coast, a real exact tie, made-up weather that makes each rule decide once, the load boundaries, places refused, the forecast horizon, the time budget, and any failure part way) with no second routing call when only load, time or spacing change, the crash log, the weather service's retries and shared cache, and the demo switch on a live-configured server (which must never reach the live services), against stand-in services. Then a TypeScript typecheck and vitest (68): the same rule vectors, field sampling, ramps, zoned clock times, the compare panel's time axis, the wording for Moderate-only routes, the pill on each route and when a card shows its reason | nothing running |
+| `pnpm test:api` | vitest (39): the HTTP API (shapes, validation, the demo story, the demo switch, time zones, frames), and on recorded replies: eight real trips (checkpoint miles adding up, ETAs only forward, the right time zones, the winner against a pick by hand), Hawaii, Toronto, gibberish and one place twice | `pnpm dev` |
+| `pnpm test:live` | pytest against the real services, opt-in and never in CI: Chicago → Detroit and Dallas → Denver each give three routes (or an honest two), 25-mile checkpoints, Open-Meteo weather, a recommendation and 49 heatmap frames. It prints the routing calls spent (7 or 8 a trip) and the quota left | `ORS_API_KEY` in `backend/.env` |
+| `pnpm test:e2e` | Playwright (51) on desktop and a Pixel 7 viewport, with the browser set to Tokyo time: the boot recommendation with local arrival time, live vs demo notes, a load flip, no safe route and what to do instead, deep links, the route cards (click, arrow keys, the map following), Details opening the numbers and Esc returning to it, no separate Recommended button, the phone bottom sheet at 390 px, its one-line peek and the inspector taking its place, map labels, tags and the truck never overlapping (three views, both viewports), the note for a trip with only two routes, the routes staying up while a failed weather map quietly retries, the inspector docked in the drawer at two desktop sizes, the numbers panel at two drawer widths and on a phone, a browser with no WebGL, the error page, a busy routing service keeping the last plan, and on recorded trips: changing origin, destination, both and swapping, three routes to two with the numbers open, load, spacing and departure one at a time, an older reply arriving last, half a city, a cleared field, extra spaces and Enter twice, errors keeping a marked plan, a non-JSON gateway page, and a partial set of routes; the demo storm switch and its deep link, Moderate weather never shown as "no bad weather", a calm tie never called "safest", a Moderate trip never called calm, 48 slider hours with zero requests, and a performance check | `pnpm dev` |
+
+### Recorded trips
+
+`backend/recordings/` holds real openrouteservice replies for eight trips (Chicago ↔ Detroit,
+Gary → Detroit, Denver → Salt Lake City, Seattle → Spokane, Dallas → Houston, Chicago → Gary,
+New York → Los Angeles, Honolulu → Detroit) and a few places, recorded once, one trip every
+25 s. A backend started with `ROUTING_PROVIDER=recorded` (on :5251 under `pnpm dev`) replays
+them through the live router's own code, so tests plan real roads with no key and no network.
+Geometry is simplified to within 0.01 mi; distances and times are the service's own. No
+request header is saved. To record again: `cd backend && uv run --env-file .env python
+recordings/record.py [trip …]`.
 
 `TEST_GPU=1 pnpm test:e2e` runs the browser on the machine's GPU. The default is SwiftShader,
 which works anywhere but renders the map slowly. The performance check runs only with
@@ -264,13 +276,30 @@ The performance test fails if a warm slider move takes 2 ms or more (median).
   with a quiet "Weather map unavailable, retrying" while the page tries again; checkpoint
   weather is still required for a plan.
 - **Busy routing service.** openrouteservice answers 429 when trips come in faster than its
-  per-minute budget, and a long trip costs about 9 of its calls. A 429 on the places or the
+  per-minute budget, and a long trip costs about 7 of its calls. A 429 on the places or the
   direct route fails that plan with "The routing service is busy. Wait a minute and try
-  again." and the last plan stays on screen. A 429 while the side variants are built returns
-  the routes already found, cached for a minute so the next plan asks for the rest. Changing
-  load, time or spacing never asks the service again: places and routes are cached by trip.
-  Any reply the service sends, error or not, that the app cannot read becomes a 502 with a
-  plain message, never a 500. Crashes are logged with their traceback; the key is not.
+  again." and the last plan stays on screen, marked as the last plan. Any failure while the
+  side variants are built (a 429, a 500, a timeout), or the trip's 25 s budget for directions
+  calls running out, returns the routes already found: the panel says the service got busy
+  and not every route was checked, and they are cached for a minute only. Changing load,
+  time or spacing never asks the service again: places and routes are cached by trip. Each
+  call waits 15 s at most, so two place lookups and the directions budget fit in gunicorn's
+  60 s (Cloudflare waits 100 s). Weather calls have their own timeout and retries, which
+  this budget does not cover.
+- **Errors reach the driver.** Cloudflare, in front of the app, replaces a 502 or 504 reply
+  with its own plain-text page, so the API never uses them: a trip with no truck route (Hawaii
+  to Detroit, past the service's 6,000 km limit) is a 422, "No truck route between these
+  places.", and a busy or failing service is a 503. A reply the app cannot read still gets
+  words in the browser. Any reply the routing service sends that the app cannot read is a
+  503, never a 500. Crashes are logged with their traceback; the key is not.
+- **Places are checked, not guessed.** The geocoder gets five candidates. A shop or a radio
+  mast matched on a stray word is not a place to drive to; a state named must match ("Toronto,
+  ON" is not found, rather than planned from Toronto, Ohio); and the city named wins over the
+  service's first guess ("Honolulu, HI" ranks Kaneohe first). One place twice, however it is
+  spelled, is "Pick two different places."
+- **The forecast must reach the arrival.** Open-Meteo forecasts 16 days from the start of
+  today (UTC). A long trip leaving near the 14-day limit can arrive past it, and is then
+  refused with the latest time to leave.
 - **The live heatmap grid is coarser** (20 × 12 cells) to stay within Open-Meteo's free
   request budget. The demo grid is 48 × 30.
 - **The demo scenario is fixed**: origin and destination only change the labels. Its routes

@@ -1,4 +1,5 @@
-"""Provider selection. ROUTING_PROVIDER and WEATHER_PROVIDER are each `live` or `fake`.
+"""Provider selection. ROUTING_PROVIDER and WEATHER_PROVIDER are each `live` or `fake`; routing
+can also be `recorded`, real replies replayed from recordings/ for tests.
 
 A request may ask for the demo (`demo=True`): it then gets the fake providers whatever the
 settings say. The fakes need no keys, and their cache keys are namespaced apart from live ones.
@@ -23,6 +24,13 @@ def _live_routing():
 
 
 @cache
+def _recorded_routing():
+    from .replay import recorded_routing
+
+    return recorded_routing(settings.BASE_DIR / "recordings")
+
+
+@cache
 def _live_weather():
     from .openmeteo import OpenMeteoWeather
 
@@ -40,6 +48,8 @@ def weather_name(demo: bool = False) -> str:
 def routing(demo: bool = False) -> CachedRouting:
     if routing_name(demo) == "live":
         return CachedRouting(_live_routing(), django_cache)
+    if routing_name(demo) == "recorded":
+        return CachedRouting(_recorded_routing(), django_cache)
     from .fake import FakeRouting
 
     return CachedRouting(FakeRouting(), django_cache)

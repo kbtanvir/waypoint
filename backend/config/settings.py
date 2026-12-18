@@ -34,7 +34,8 @@ DEBUG = env_bool("DJANGO_DEBUG")
 ALLOWED_HOSTS = [h.strip() for h in env("DJANGO_ALLOWED_HOSTS").split(",") if h.strip()]
 PORT = int(env("PORT"))
 
-ROUTING_PROVIDER = env_choice("ROUTING_PROVIDER", ("live", "fake"))
+# `recorded` replays real routing replies saved in recordings/, for tests: no key, no network.
+ROUTING_PROVIDER = env_choice("ROUTING_PROVIDER", ("live", "fake", "recorded"))
 WEATHER_PROVIDER = env_choice("WEATHER_PROVIDER", ("live", "fake"))
 # The key is only needed, and only read, when live routing is on.
 ORS_API_KEY = env("ORS_API_KEY") if ROUTING_PROVIDER == "live" else None

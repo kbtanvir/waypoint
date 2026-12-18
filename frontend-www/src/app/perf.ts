@@ -1,4 +1,4 @@
-/** Timings the app records about itself, readable as window.__perf (the browser tests read them). */
+/** Timings the app records about itself, and what the map last drew, readable as window.__perf (the browser tests read them). */
 export const perf = {
   bootMs: 0, // navigation start → routes on the map
   framesMs: 0, // frames request → first field image drawn
@@ -10,6 +10,8 @@ export const perf = {
   particleMs: 0,
   fps: 0,
   particles: 0,
+  // The map draws on a canvas: what is on it, for tests to compare with the plan.
+  drawn: { routes: [] as string[], selected: -1, checkpoints: 0, ends: [] as number[][] },
 };
 
 declare global {

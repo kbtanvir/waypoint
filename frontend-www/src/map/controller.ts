@@ -14,7 +14,7 @@ import type { Layer } from '../core/ramps';
 import { fmtRain } from '../core/ramps';
 import { bandLevel, classify, LEVEL_COLORS, LEVELS } from '../core/rules';
 import { routeTag, routeTagShort } from '../core/words';
-import { recordSwap } from '../app/perf';
+import { perf, recordSwap } from '../app/perf';
 import { hourStore } from '../app/store';
 import { UP, type WeatherField } from '../app/weather';
 import { Particles } from './particles';
@@ -306,6 +306,7 @@ export class MapController {
     }))));
     const a = sel.geometry[0], b = sel.geometry[sel.geometry.length - 1];
     (m.getSource('ends') as GeoJSONSource).setData(fc([a, b].map((p) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } }))));
+    perf.drawn = { routes: v.routes.map((r) => r.name), selected: v.selected, checkpoints: sel.checkpoints.length, ends: [a, b] };
     this.renderTags();
     this.renderCities(a as LonLat, b as LonLat);
     this.placeTruck();
