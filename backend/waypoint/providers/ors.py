@@ -2,13 +2,14 @@
 
 The alternatives API only takes trips up to 100 km, so longer trips build their own:
 the direct route, plus one forced through a via-point to each side of the midpoint: the
-fastest of three offsets that does not mostly repeat a route already kept. A side with no
+fastest of two offsets that does not mostly repeat a route already kept. A side with no
 such variant is dropped, so a trip can honestly come back with two routes (or one)."""
 
 from __future__ import annotations
 
 import math
 import re
+import time
 from collections import defaultdict
 from dataclasses import dataclass
 
@@ -17,16 +18,23 @@ import httpx
 from waypoint.engine.geo import haversine_mi
 from waypoint.engine.model import Leg, LonLat, Route
 
-from .base import Busy, NotFound, PartialRoutes, Place, ProviderError
+from .base import Busy, NoRoute, NotFound, PartialRoutes, Place, ProviderError
 
 BASE_URL = "https://api.heigit.org"
 DIRECTIONS_PATH = "/openrouteservice/v2/directions/driving-hgv/geojson"
 GEOCODE_PATH = "/pelias/v1/search"
 METERS_PER_MILE = 1609.344
-TIMEOUT = httpx.Timeout(30.0)
+TIMEOUT_S = 15.0  # one call
+ROUTES_BUDGET_S = 25.0  # all the directions calls of one trip; variants stop once it is spent
+GEOCODE_SIZE = 5  # candidates to choose from: the service's first is not always the place named
+# Kinds of place a trip can start or end at. A shop or a radio mast matched on a stray word is not one.
+PLACE_LAYERS = {"locality", "localadmin", "borough", "neighbourhood", "county", "address", "street", "postalcode"}
+# Error codes for "no route here": point not found, route not found, longer than the service allows.
+UNROUTABLE_CODES = {2004, 2009, 2010}
 
 ALTERNATIVES_MAX_MI = 58  # the alternatives API refuses trips over 100 km (62 mi) as the crow flies
-VIA_OFFSETS = (0.10, 0.18, 0.30)  # share of the straight distance; each side tries all three
+VIA_OFFSETS = (0.10, 0.18)  # share of the straight distance; each side tries both
+# A third offset (0.30) cost two more calls a trip and changed no route on any recorded trip.
 MAX_SHARED = 0.8  # a variant sharing more of its length than this with a kept route is not distinct
 MAX_SLOWER = 1.6  # nor is one taking more than this many times the direct route's time
 NEAR_MI = 0.25  # how close two routes run to count as the same road
@@ -35,6 +43,7 @@ SAME_ROAD_MI = 0.06  # the way out and the way back of a spur run this close (tw
 MAX_SPUR_POINTS = 400  # how far a spur is followed
 MI_PER_DEG = 69.055
 BUSY = "The routing service is busy. Wait a minute and try again."
+NO_ROUTE = "No truck route between these places."
 
 
 class Unroutable(ProviderError):
@@ -44,8 +53,10 @@ class Unroutable(ProviderError):
 class OrsRouting:
     name = "live"
 
-    def __init__(self, api_key: str):
-        self._client = httpx.Client(base_url=BASE_URL, timeout=TIMEOUT, headers={"Authorization": api_key})
+    def __init__(self, api_key: str, budget_s: float = ROUTES_BUDGET_S, clock=time.monotonic):
+        self._client = httpx.Client(base_url=BASE_URL, timeout=TIMEOUT_S, headers={"Authorization": api_key})
+        self.budget_s = budget_s
+        self._clock = clock
         self.requests = 0  # calls made, for quota reporting
         self.remaining: dict[str, str] = {}  # the service's own remaining-quota header, per path
 
@@ -63,9 +74,9 @@ class OrsRouting:
         _check(r, unroutable=False)
         return _body(r)
 
-    def _post(self, path: str, body: dict) -> dict:
+    def _post(self, path: str, body: dict, timeout: float = TIMEOUT_S) -> dict:
         try:
-            r = self._client.post(path, json=body)
+            r = self._client.post(path, json=body, timeout=timeout)
         except httpx.HTTPError as e:
             raise ProviderError(f"routing service unreachable: {e.__class__.__name__}") from e
         self._sent(path, r)
@@ -73,12 +84,13 @@ class OrsRouting:
         return _body(r)
 
     def _geocode(self, text: str) -> Place:
-        data = self._get(GEOCODE_PATH, {"text": text, "size": 1, "boundary.country": "US"})
-        features = data.get("features") or []
-        if not features:
-            raise NotFound(f"Could not find {text!r}")
+        text = " ".join(text.split())
+        data = self._get(GEOCODE_PATH, {"text": text, "size": GEOCODE_SIZE, "boundary.country": "US"})
         try:
-            f = features[0]
+            parsed = ((data.get("geocoding") or {}).get("query") or {}).get("parsed_text") or {}
+            f = _choose(data.get("features") or [], parsed)
+            if f is None:
+                raise NotFound(f"Could not find {text} in the US")
             lon, lat = f["geometry"]["coordinates"][:2]
             label = (f.get("properties") or {}).get("label") or text
             return Place(label=str(label), position=(float(lon), float(lat)))
@@ -88,7 +100,7 @@ class OrsRouting:
     def locate(self, origin: str, destination: str) -> tuple[Place, Place]:
         return self._geocode(origin), self._geocode(destination)
 
-    def _directions(self, coordinates: list[LonLat], alternatives: bool = False) -> list[Raw]:
+    def _directions(self, coordinates: list[LonLat], alternatives: bool = False, timeout: float = TIMEOUT_S) -> list[Raw]:
         body: dict = {
             "coordinates": [list(c) for c in coordinates],
             "radiuses": [-1] * len(coordinates),  # snap each point to the nearest road, however far
@@ -97,7 +109,7 @@ class OrsRouting:
         }
         if alternatives:
             body["alternative_routes"] = {"target_count": 3, "share_factor": 0.6, "weight_factor": 1.6}
-        features = self._post(DIRECTIONS_PATH, body).get("features") or []
+        features = self._post(DIRECTIONS_PATH, body, timeout).get("features") or []
         if not features:
             raise ProviderError("routing service returned no routes")
         try:
@@ -117,17 +129,26 @@ class OrsRouting:
 
     def routes(self, origin: Place, destination: Place) -> list[Route]:
         a, b = origin.position, destination.position
+        deadline = self._clock() + self.budget_s
         if haversine_mi(a, b) <= ALTERNATIVES_MAX_MI:
-            raw = self._directions([a, b], alternatives=True)
+            raw = self._first([a, b], alternatives=True)
             raw.sort(key=lambda r: r.summary["duration"])  # fastest first
             names = _position_names([r.geometry for r in raw], a, b)
             vias = [_main_road(r.steps) for r in raw]
             return _build(raw, names, vias)
 
-        direct = self._directions([a, b])[0]
+        direct = self._first([a, b])[0]
         kept = [direct]
         names = ["Direct"]
-        busy = False
+        partial = False
+
+        def left() -> float:
+            """Seconds the next variant call may take; at least one, or it is not worth asking."""
+            remaining = deadline - self._clock()
+            if remaining < 1.0:
+                raise _OutOfTime
+            return min(TIMEOUT_S, remaining)
+
         try:
             for side in (1, -1):
                 # Every offset on this side, then the fastest that is not a repeat of a kept route.
@@ -135,7 +156,7 @@ class OrsRouting:
                 best: Raw | None = None
                 for frac in VIA_OFFSETS:
                     try:
-                        variant = self._directions([a, _via(a, b, side, frac), b])[0]
+                        variant = self._directions([a, _via(a, b, side, frac), b], timeout=left())[0]
                     except Unroutable:
                         continue
                     if variant.summary["duration"] > MAX_SLOWER * direct.summary["duration"]:
@@ -145,26 +166,66 @@ class OrsRouting:
                     if all(shared(variant.geometry, k.geometry) <= MAX_SHARED for k in kept):
                         best = variant
                 if best is not None:
-                    kept.append(self._despur(a, b, best))  # only the one kept: spurs cost a call each
+                    kept.append(self._despur(a, b, best, left))  # only the one kept: spurs cost a call each
                     names.append(_side_name(a, b, side))
-        except Busy:
-            # The direct route is in hand: show what was found rather than fail the whole trip.
-            busy = True
+        except (ProviderError, _OutOfTime):
+            # The direct route is in hand: a busy, failing or slow service costs the variants, not the trip.
+            partial = True
         base = _road_miles(direct.steps)
         vias = [_main_road(direct.steps)] + [_distinct_road(r.steps, base) for r in kept[1:]]
         order = sorted(range(len(kept)), key=lambda i: kept[i].summary["duration"])  # fastest first
         built = _build([kept[i] for i in order], [names[i] for i in order], [vias[i] for i in order])
-        return PartialRoutes(built) if busy else built
+        return PartialRoutes(built) if partial else built
 
+    def _first(self, coordinates: list[LonLat], alternatives: bool = False) -> list[Raw]:
+        """The trip's first directions call: if the service has no route at all, nor has the trip."""
+        try:
+            return self._directions(coordinates, alternatives)
+        except Unroutable as e:
+            raise NoRoute(NO_ROUTE) from e
 
-    def _despur(self, a: LonLat, b: LonLat, r: Raw) -> Raw:
+    def _despur(self, a: LonLat, b: LonLat, r: Raw, left) -> Raw:
         """If the via-point snapped onto a side road, the route drives out to it and back:
         route again through the point where that spur leaves the road."""
         if len(r.way_points) == 3:
             i, j = _spur(r.geometry, r.way_points[1])
             if haversine_mi(r.geometry[i], r.geometry[r.way_points[1]]) > SPUR_MI:
-                r = self._directions([a, r.geometry[i], b])[0]
+                r = self._directions([a, r.geometry[i], b], timeout=left())[0]
         return r
+
+
+class _OutOfTime(Exception):
+    """The trip's time budget for directions calls is spent."""
+
+
+def _choose(features: list, parsed: dict) -> dict | None:
+    """The candidate that is the place asked for, or None.
+
+    A kind of place a trip can use (not a shop or a mast matched on a stray word); in the state
+    named, when one is ("Toronto, ON" names no US state, so nothing matches); and among those,
+    the one whose name is the city named ("Honolulu, HI" ranks Kaneohe first)."""
+    state = str(parsed.get("state") or parsed.get("admin") or "").strip().lower()
+    city = str(parsed.get("city") or parsed.get("locality") or "").strip().lower()
+    ok = []
+    for f in features:
+        p = f.get("properties") or {}
+        if p.get("layer") not in PLACE_LAYERS:
+            continue
+        if state and state not in (str(p.get("region_a") or "").lower(), str(p.get("region") or "").lower()):
+            continue
+        ok.append(f)
+    if not ok:
+        return None
+    named = [f for f in ok if str((f.get("properties") or {}).get("name") or "").lower() == city]
+    return (named or ok)[0]
+
+
+def _error_code(r: httpx.Response) -> int | None:
+    try:
+        err = r.json().get("error")
+        return int(err.get("code")) if isinstance(err, dict) else None
+    except (ValueError, TypeError, AttributeError):
+        return None
 
 
 def _check(r: httpx.Response, unroutable: bool) -> None:
@@ -175,7 +236,8 @@ def _check(r: httpx.Response, unroutable: bool) -> None:
         raise Busy(BUSY)
     detail = _error_detail(r)
     message = f"routing service returned {r.status_code}{': ' + detail if detail else ''}"
-    raise (Unroutable if unroutable and r.status_code == 404 else ProviderError)(message)
+    no_route = r.status_code == 404 or _error_code(r) in UNROUTABLE_CODES
+    raise (Unroutable if unroutable and no_route else ProviderError)(message)
 
 
 def _error_detail(r: httpx.Response) -> str:

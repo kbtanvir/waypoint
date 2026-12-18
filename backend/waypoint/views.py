@@ -10,8 +10,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from waypoint import providers
-from waypoint.planner import Trip, build_frames, plan_trip
-from waypoint.providers.base import NotFound, ProviderError
+from waypoint.planner import InvalidTrip, Trip, build_frames, plan_trip
+from waypoint.providers.base import NoRoute, NotFound, ProviderError
 from waypoint.providers.fake import scenario_epoch
 from waypoint.serializers import (
     ErrorSerializer,
@@ -22,16 +22,19 @@ from waypoint.serializers import (
     TripResponseSerializer,
 )
 
-ERRORS = {400: ErrorSerializer, 404: ErrorSerializer, 502: ErrorSerializer}
+# 422 and 503 rather than 502 and 504: the CDN in front of the app swaps those two for its own
+# plain-text page, and the driver would never see why the plan failed.
+ERRORS = {400: ErrorSerializer, 404: ErrorSerializer, 422: ErrorSerializer, 503: ErrorSerializer}
 log = logging.getLogger(__name__)
 
 
-def _meta(weather_fetched: int, demo: bool) -> dict:
+def _meta(weather_fetched: int, demo: bool, partial: bool = False) -> dict:
     """The sources this response actually came from: a demo request reports the fakes."""
     return {
         "routing": providers.routing_name(demo),
         "weather": providers.weather_name(demo),
         "weatherFetched": weather_fetched,
+        "partialRoutes": partial,
     }
 
 
@@ -46,12 +49,16 @@ def _read_trip(request: Request) -> tuple[Trip, bool] | Response:
 def _upstream(fn):
     try:
         return fn()
+    except InvalidTrip as e:
+        return Response({"detail": "Invalid trip.", "errors": {e.field: [str(e)]}}, status=400)
     except NotFound as e:
         return Response({"detail": str(e)}, status=404)
+    except NoRoute as e:
+        return Response({"detail": str(e)}, status=422)
     except ProviderError as e:
         # A failing upstream is not a bug in this app: one line, no traceback.
         log.warning("upstream failed: %s: %s", e.__class__.__name__, e)
-        return Response({"detail": str(e)}, status=502)
+        return Response({"detail": str(e)}, status=503)
 
 
 class HealthView(APIView):
@@ -110,7 +117,7 @@ class TripView(APIView):
                 "why": p.why,
                 "excluded": p.excluded,
             },
-            "meta": _meta(p.weather_fetched, demo),
+            "meta": _meta(p.weather_fetched, demo, p.partial),
         }
         return Response(TripResponseSerializer(body).data)
 
@@ -131,5 +138,5 @@ class FramesView(APIView):
     def _frames(trip: Trip, demo: bool) -> Response:
         weather = providers.weather(demo)
         f = build_frames(trip, providers.routing(demo), weather)
-        body = {"grid": f.grid, "start": f.start, "frames": f.frames, "meta": _meta(f.weather_fetched, demo)}
+        body = {"grid": f.grid, "start": f.start, "frames": f.frames, "meta": _meta(f.weather_fetched, demo, f.partial)}
         return Response(FramesResponseSerializer(body).data)

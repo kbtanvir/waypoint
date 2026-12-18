@@ -18,6 +18,7 @@ TIMEOUT = httpx.Timeout(30.0)
 MM_PER_INCH = 25.4
 RETRIES = 3  # after the first try, on 429 and 5xx
 BACKOFF_S = 1.0  # first wait when the service names none; doubles each time
+FORECAST_DAYS = 16  # how far ahead the service forecasts
 MAX_WAIT_S = 10.0  # a longer Retry-After gives up at once rather than hold the request open
 
 
@@ -27,6 +28,11 @@ class OpenMeteoWeather:
     # Every grid cell is a forecast location; keep the heatmap within the free tier's budget.
     max_grid = (20, 12)
     cache_ttl = 60 * 60  # the models behind it update hourly
+
+    @staticmethod
+    def forecast_end(now: datetime) -> datetime:
+        """The last hour the forecast reaches: 16 days from the start of today, UTC."""
+        return now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=FORECAST_DAYS) - timedelta(hours=1)
 
     def __init__(self, sleep: Callable[[float], None] = time.sleep):
         self._client = httpx.Client(timeout=TIMEOUT)

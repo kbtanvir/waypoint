@@ -7,7 +7,9 @@ import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from waypoint.engine.geo import Polyline, eta_minutes, sample_checkpoints
+from zoneinfo import ZoneInfo
+
+from waypoint.engine.geo import Polyline, eta_minutes, haversine_mi, sample_checkpoints
 from waypoint.engine.model import Checkpoint, LonLat, Plan, Route
 from waypoint.engine.recommend import (
     Recommendation,
@@ -23,13 +25,30 @@ from waypoint.engine.recommend import (
     worst_span,
 )
 from waypoint.engine.rules import classify, round_half_up, round_weather
-from waypoint.providers.base import Place
+from waypoint.providers.base import PartialRoutes, Place
+from waypoint.zones import zone_at
 from waypoint.providers.cached import HOUR, CachedRouting, CachedWeather
 
 FRAME_HOURS = 48
+SAME_PLACE_MI = 1.0  # two ends closer than this are one place: there is no trip to plan
 MI_PER_DEG_LAT = 69.055
 # Heatmap cell heights in degrees of latitude; a trip takes the smallest that fits its grid budget.
 CELL_LADDER = (0.05, 0.06, 0.075, 0.09, 0.1, 0.12, 0.15, 0.18, 0.2, 0.25, 0.3, 0.36, 0.4, 0.5, 0.6, 0.75, 0.9, 1.0, 1.2, 1.5, 1.8, 2.0, 2.5, 3.0, 3.6, 4.0, 5.0)
+
+
+class InvalidTrip(Exception):
+    """The trip cannot be planned as asked; the message is for the field named."""
+
+    def __init__(self, field: str, message: str):
+        super().__init__(message)
+        self.field = field
+
+
+def _locate(trip: Trip, routing: CachedRouting) -> tuple[Place, Place]:
+    origin, destination = routing.locate(trip.origin, trip.destination)
+    if haversine_mi(origin.position, destination.position) < SAME_PLACE_MI:
+        raise InvalidTrip("destination", "Pick two different places.")
+    return origin, destination
 
 
 @dataclass(frozen=True)
@@ -86,10 +105,11 @@ class TripPlan:
     why: str
     excluded: list[str]
     weather_fetched: int
+    partial: bool  # the routing service stopped before every route was checked
 
 
-def plan_trip(trip: Trip, routing: CachedRouting, weather: CachedWeather) -> TripPlan:
-    origin, destination = routing.locate(trip.origin, trip.destination)
+def plan_trip(trip: Trip, routing: CachedRouting, weather: CachedWeather, now: datetime | None = None) -> TripPlan:
+    origin, destination = _locate(trip, routing)
     routes = routing.routes(origin, destination)
     frame_start = trip.frame_start
     fetched_before = weather.fetched
@@ -103,6 +123,7 @@ def plan_trip(trip: Trip, routing: CachedRouting, weather: CachedWeather) -> Tri
             eta = trip.depart_at + timedelta(minutes=eta_min)
             hour = int(round_half_up((eta - frame_start) / HOUR, 0))  # forecast hour nearest the ETA
             pending.append((route, s, eta_min, eta, hour))
+    _check_forecast_reaches(trip, origin, max(hour for *_, hour in pending), weather, now or datetime.now(timezone.utc))
     forecasts = weather.at([(s.position, frame_start + hour * HOUR) for _, s, _, _, hour in pending])
 
     by_route: dict[str, list[Checkpoint]] = {r.id: [] for r in routes}
@@ -130,7 +151,18 @@ def plan_trip(trip: Trip, routing: CachedRouting, weather: CachedWeather) -> Tri
     return TripPlan(
         trip, origin, destination, plans, briefs, rec,
         why_winner(summaries, rec), excluded_lines(summaries), weather.fetched - fetched_before,
+        isinstance(routes, PartialRoutes),
     )
+
+
+def _check_forecast_reaches(trip: Trip, origin: Place, last_hour: int, weather: CachedWeather, now: datetime) -> None:
+    """Every checkpoint needs a forecast at its ETA: the arrival must be inside the forecast."""
+    end = weather.provider.forecast_end(now)
+    if end is None or trip.frame_start + last_hour * HOUR <= end:
+        return
+    latest = trip.depart_at - (trip.frame_start + last_hour * HOUR - end)
+    local = latest.astimezone(ZoneInfo(zone_at(origin.position)))
+    raise InvalidTrip("departAt", f"The forecast does not reach your arrival. Leave by {local:%b %-d, %H:%M} {local:%Z} at the latest.")
 
 
 # ---- heatmap -----------------------------------------------------------------------------
@@ -176,6 +208,7 @@ class Frames:
     start: datetime
     frames: list[Frame]
     weather_fetched: int
+    partial: bool
 
 
 def _smooth(v: float) -> float:
@@ -227,7 +260,7 @@ def build_grid(routes: list[Route], max_cols: int, max_rows: int) -> Grid:
 
 
 def build_frames(trip: Trip, routing: CachedRouting, weather: CachedWeather) -> Frames:
-    origin, destination = routing.locate(trip.origin, trip.destination)
+    origin, destination = _locate(trip, routing)
     routes = routing.routes(origin, destination)
     max_cols, max_rows = weather.provider.max_grid
     grid = build_grid(routes, max_cols, max_rows)
@@ -248,4 +281,4 @@ def build_frames(trip: Trip, routing: CachedRouting, weather: CachedWeather) -> 
             u.append(round_half_up(w * math.sin(toward), 1))
             v.append(round_half_up(-w * math.cos(toward), 1))
         frames.append(Frame(h, start + h * HOUR, wind, rain, snow, u, v))
-    return Frames(grid, start, frames, weather.fetched - fetched_before)
+    return Frames(grid, start, frames, weather.fetched - fetched_before, isinstance(routes, PartialRoutes))

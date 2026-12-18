@@ -10,7 +10,7 @@ from rest_framework import serializers as s
 from waypoint.engine.rules import LEVELS
 from waypoint.zones import zone_at
 
-PROVIDER_CHOICES = [("live", "live"), ("fake", "fake")]
+PROVIDER_CHOICES = [("live", "live"), ("fake", "fake"), ("recorded", "recorded")]
 LEVEL_FIELD = dict(min_value=0, max_value=4, help_text="0 Low, 1 Moderate, 2 High, 3 Severe, 4 No Travel")
 LonLatField = lambda **kw: s.ListField(child=s.FloatField(), min_length=2, max_length=2, help_text="[lon, lat]", **kw)  # noqa: E731
 
@@ -28,6 +28,12 @@ class TripInputSerializer(s.Serializer):
         default=False,
         help_text="Replay the scripted demo storm (simulated routes and weather) instead of the live sources",
     )
+
+    def validate(self, data: dict) -> dict:
+        same = lambda t: " ".join(t.split()).lower()  # noqa: E731
+        if same(data["origin"]) == same(data["destination"]):
+            raise s.ValidationError({"destination": "Pick two different places."})
+        return data
 
     def validate_departAt(self, value: datetime) -> datetime:
         now = datetime.now(timezone.utc)
@@ -176,6 +182,9 @@ class MetaSerializer(s.Serializer):
     routing = s.ChoiceField(choices=PROVIDER_CHOICES)
     weather = s.ChoiceField(choices=PROVIDER_CHOICES)
     weatherFetched = s.IntegerField(help_text="Point-hours fetched from the weather source; 0 = all cached")
+    partialRoutes = s.BooleanField(
+        help_text="The routing service stopped (busy, failing or slow) before every route was checked",
+    )
 
 
 class TripResponseSerializer(s.Serializer):

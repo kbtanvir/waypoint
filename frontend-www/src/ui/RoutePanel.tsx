@@ -73,7 +73,11 @@ export function RoutePanel({ plan, input, selected, demoAvailable, detailsOpen, 
         </button>
         <TripEditor input={input} zone={oz} fake={plan.meta.routing === 'fake'} demoAvailable={demoAvailable} open={editorOpen} onEdit={onEdit} onDone={() => setEditorOpen(false)} />
 
-        {routes.length < 3 && (
+        {plan.meta.partialRoutes ? (
+          <p className="fewer" data-testid="partial-routes">
+            <AlertIcon /><span>The routing service got busy, so we couldn't check every route. Plan again in a minute.</span>
+          </p>
+        ) : routes.length < 3 && (
           <p className="fewer" data-testid="fewer-routes">
             <RouteIcon /><span>Only {routes.length === 2 ? 'two distinct routes' : 'one route'} found for this trip.</span>
           </p>

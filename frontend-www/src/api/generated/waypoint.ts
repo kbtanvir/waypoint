@@ -225,6 +225,7 @@ export interface Grid {
 /**
  * * `live` - live
 * `fake` - fake
+* `recorded` - recorded
  */
 export type ProviderEnum = typeof ProviderEnum[keyof typeof ProviderEnum];
 
@@ -232,6 +233,7 @@ export type ProviderEnum = typeof ProviderEnum[keyof typeof ProviderEnum];
 export const ProviderEnum = {
   live: 'live',
   fake: 'fake',
+  recorded: 'recorded',
 } as const;
 
 export interface Meta {
@@ -239,6 +241,8 @@ export interface Meta {
   weather: ProviderEnum;
   /** Point-hours fetched from the weather source; 0 = all cached */
   weatherFetched: number;
+  /** The routing service stopped (busy, failing or slow) before every route was checked */
+  partialRoutes: boolean;
 }
 
 export interface FramesResponse {
@@ -439,15 +443,20 @@ export type planTripResponse404 = {
   status: 404
 }
 
-export type planTripResponse502 = {
+export type planTripResponse422 = {
   data: Error
-  status: 502
+  status: 422
+}
+
+export type planTripResponse503 = {
+  data: Error
+  status: 503
 }
 
 export type planTripResponseSuccess = (planTripResponse200) & {
   headers: Headers;
 };
-export type planTripResponseError = (planTripResponse400 | planTripResponse404 | planTripResponse502) & {
+export type planTripResponseError = (planTripResponse400 | planTripResponse404 | planTripResponse422 | planTripResponse503) & {
   headers: Headers;
 };
 
@@ -537,15 +546,20 @@ export type tripFramesResponse404 = {
   status: 404
 }
 
-export type tripFramesResponse502 = {
+export type tripFramesResponse422 = {
   data: Error
-  status: 502
+  status: 422
+}
+
+export type tripFramesResponse503 = {
+  data: Error
+  status: 503
 }
 
 export type tripFramesResponseSuccess = (tripFramesResponse200) & {
   headers: Headers;
 };
-export type tripFramesResponseError = (tripFramesResponse400 | tripFramesResponse404 | tripFramesResponse502) & {
+export type tripFramesResponseError = (tripFramesResponse400 | tripFramesResponse404 | tripFramesResponse422 | tripFramesResponse503) & {
   headers: Headers;
 };
 

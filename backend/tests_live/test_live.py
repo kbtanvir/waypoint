@@ -1,5 +1,5 @@
 """Live smoke test against the real routing and weather services. Opt-in, never in CI:
-`pnpm test:live` (needs ORS_API_KEY in backend/.env). Spends about 10 routing calls."""
+`pnpm test:live` (needs ORS_API_KEY in backend/.env). Spends about 8 routing calls."""
 
 import os
 from datetime import datetime, timedelta, timezone

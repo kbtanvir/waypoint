@@ -92,7 +92,7 @@ class Service:
         if req.url.path == ors.GEOCODE_PATH:
             text = req.url.params["text"]
             lon, lat = CITIES[text]
-            return httpx.Response(200, json={"features": [{"geometry": {"coordinates": [lon, lat]}, "properties": {"label": text}}]})
+            return httpx.Response(200, json={"features": [{"geometry": {"coordinates": [lon, lat]}, "properties": {"label": text, "layer": "locality"}}]})
         body = json.loads(req.content)
         c = [tuple(p) for p in body["coordinates"]]
         a, b = c[0], c[-1]
@@ -205,10 +205,10 @@ def test_load_time_and_spacing_never_ask_the_routing_service_again(service):
     assert service.calls == calls  # every one of those came from the cache
 
 
-def test_a_busy_service_is_a_502_with_words_for_the_driver(service):
+def test_a_busy_service_is_a_503_with_words_for_the_driver(service):
     service.busy_after = 0
     r = post(TripView, body("Dallas, TX", "Houston, TX"))
-    assert r.status_code == 502
+    assert r.status_code == 503
     assert r.data == {"detail": "The routing service is busy. Wait a minute and try again."}
 
 
@@ -262,7 +262,7 @@ def test_a_crash_is_logged_with_its_traceback_and_without_the_key(service, grab)
 def test_an_upstream_failure_is_one_line_in_the_log(service, grab):
     service.busy_after = 0
     lines = grab("waypoint")
-    assert post(TripView, body("Dallas, TX", "Houston, TX")).status_code == 502
+    assert post(TripView, body("Dallas, TX", "Houston, TX")).status_code == 503
     [record] = lines.records
     assert record.levelno == logging.WARNING and not record.exc_info
     assert record.getMessage() == "upstream failed: Busy: The routing service is busy. Wait a minute and try again."

@@ -93,16 +93,15 @@ def test_a_side_whose_variants_all_repeat_a_kept_route_is_dropped():
     assert r.requests == 1 + 2 * len(ors.VIA_OFFSETS)
 
 
-def test_a_failure_other_than_busy_part_way_still_fails_the_trip():
+def test_any_failure_part_way_keeps_the_direct_route():
     def handler(req):
         c = json.loads(req.content)["coordinates"]
         if len(c) == 2:
             return httpx.Response(200, json={"features": [feature([tuple(p) for p in c], 322)]})
         return httpx.Response(500, json={"error": {"message": "Internal error"}})
 
-    with pytest.raises(ors.ProviderError, match="500: Internal error") as e:
-        router(handler).routes(Place("Chicago", CHICAGO), Place("Detroit", DETROIT))
-    assert not isinstance(e.value, (ors.Unroutable, Busy))
+    routes = router(handler).routes(Place("Chicago", CHICAGO), Place("Detroit", DETROIT))
+    assert isinstance(routes, PartialRoutes) and [x.name for x in routes] == ["Direct"]
 
 
 def test_short_trips_still_use_the_alternatives_api():
@@ -120,7 +119,8 @@ def test_short_trips_still_use_the_alternatives_api():
 def test_geocoding_uses_the_search_path():
     def handler(req):
         assert req.url.path == ors.GEOCODE_PATH and req.url.params["text"] == "Chicago, IL"
-        return httpx.Response(200, json={"features": [{"geometry": {"coordinates": list(CHICAGO)}, "properties": {"label": "Chicago, IL, USA"}}]},
+        return httpx.Response(200, json={"features": [{"geometry": {"coordinates": list(CHICAGO)},
+                                                       "properties": {"label": "Chicago, IL, USA", "layer": "locality"}}]},
                               headers={"x-ratelimit-remaining": "2998"})
 
     r = router(handler)
@@ -189,7 +189,7 @@ def test_each_side_keeps_its_fastest_distinct_variant():
 
 # The error bodies seen, or plausible, from the service and the gateway in front of it.
 ERROR_BODIES = [
-    {"json": {"error": {"code": 2004, "message": "Request parameters exceed the server limits"}}},
+    {"json": {"error": {"code": 2099, "message": "Unknown internal error"}}},
     {"json": {"error": "Rate limit exceeded"}},  # a string, not an object: this one used to crash
     {"json": {"error": 5}},
     {"json": {"error": None}},

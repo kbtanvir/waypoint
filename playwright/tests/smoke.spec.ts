@@ -445,12 +445,13 @@ test('@phone without WebGL the map steps aside and the trip still plans', async 
 test('a busy routing service says to wait, and the last plan stays on screen', async ({ page }) => {
   await boot(page);
   await expect(page.getByTestId('route-card')).toHaveCount(3);
-  // The body the backend sends when the routing service answers 429.
+  // The reply the backend sends when the routing service answers 429.
   await page.route('**/api/trips', (route) => route.fulfill({
-    status: 502, json: { detail: 'The routing service is busy. Wait a minute and try again.' },
+    status: 503, json: { detail: 'The routing service is busy. Wait a minute and try again.' },
   }));
   await page.getByLabel('Load weight (lb)').fill('40000');
-  await expect(page.getByRole('alert')).toHaveText('The routing service is busy. Wait a minute and try again.');
+  await expect(page.getByRole('alert')).toHaveText(
+    'The routing service is busy. Wait a minute and try again. Still showing your last plan, Chicago, IL → Detroit, MI.');
   await expect(page.getByTestId('route-card')).toHaveCount(3);
   await expect(page.getByTestId('route-name')).toHaveText('Direct');
   // A minute later it answers again, and the message goes.

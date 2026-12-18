@@ -23,9 +23,23 @@ function unwrap<T>(res: Result<T>): T {
   throw new ApiError((detail.detail ?? `Request failed (${res.status}).`) + fields);
 }
 
-export const fetchHealth = async (): Promise<Health> => unwrap<Health>(await health());
-export const fetchDefaults = async (): Promise<TripDefaults> => unwrap<TripDefaults>(await tripDefaults());
-export const fetchPlan = async (trip: TripInputRequest, signal?: AbortSignal): Promise<TripResponse> =>
-  unwrap<TripResponse>(await planTrip(trip, { signal }));
-export const fetchFrames = async (trip: TripInputRequest, signal?: AbortSignal): Promise<FramesResponse> =>
-  unwrap<FramesResponse>(await tripFrames(trip, { signal }));
+/** Anything in front of the app (a CDN, a proxy) may answer with a page of its own instead of JSON. */
+const UNREADABLE = 'The server did not answer properly. Try again in a minute.';
+
+async function call<T>(send: () => Promise<Result<T>>): Promise<T> {
+  let res: Result<T>;
+  try {
+    res = await send();
+  } catch (e) {
+    if (e instanceof SyntaxError) throw new ApiError(UNREADABLE);
+    throw e;
+  }
+  return unwrap(res);
+}
+
+export const fetchHealth = (): Promise<Health> => call<Health>(() => health());
+export const fetchDefaults = (): Promise<TripDefaults> => call<TripDefaults>(() => tripDefaults());
+export const fetchPlan = (trip: TripInputRequest, signal?: AbortSignal): Promise<TripResponse> =>
+  call<TripResponse>(() => planTrip(trip, { signal }));
+export const fetchFrames = (trip: TripInputRequest, signal?: AbortSignal): Promise<FramesResponse> =>
+  call<FramesResponse>(() => tripFrames(trip, { signal }));

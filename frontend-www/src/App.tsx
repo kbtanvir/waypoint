@@ -295,13 +295,18 @@ export function App() {
             {cp >= 0 && plan.routes[selected]?.checkpoints[cp] && inspector(true)}
           </Drawer>
         )}
-        {error && <div className="panel banner error" role="alert">{error}</div>}
+        {error && (
+          <div className="panel banner error" role="alert">
+            {error}
+            {plan && <span className="stale" data-testid="stale-note"> Still showing your last plan, {plan.trip.origin.label} → {plan.trip.destination.label}.</span>}
+          </div>
+        )}
         {!error && busy && !plan && <div className="panel banner" role="status">Planning routes…</div>}
         {!error && plan && weatherDown && <div className="panel banner quiet" role="status" data-testid="weather-note">Weather map unavailable, retrying</div>}
       </main>
       <footer className="foot">
         WAYPOINT ·{' '}
-        {plan && <span data-testid="sources">{plan.meta.weather === 'live' ? 'Forecast: Open-Meteo' : 'Simulated weather'} · {plan.meta.routing === 'live' ? 'Routing: openrouteservice' : 'Demo routes'} · </span>}
+        {plan && <span data-testid="sources">{plan.meta.weather === 'live' ? 'Forecast: Open-Meteo' : 'Simulated weather'} · {plan.meta.routing === 'live' ? 'Routing: openrouteservice' : plan.meta.routing === 'recorded' ? 'Routing: recorded openrouteservice replies' : 'Demo routes'} · </span>}
         Not for navigation ·{' '}
         Map <a href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a>{' '}
         Data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>

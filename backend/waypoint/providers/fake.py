@@ -186,6 +186,11 @@ class FakeWeather:
     max_grid = (48, 30)
     cache_ttl = 24 * 60 * 60  # the scenario only changes with its epoch, which is in the namespace
 
+    @staticmethod
+    def forecast_end(now: datetime) -> None:
+        """The simulation has no horizon."""
+        return None
+
     def __init__(self, now: datetime):
         self.epoch = scenario_epoch(now)
         self.cache_namespace = f"fake-{self.epoch:%Y%m%d}"
