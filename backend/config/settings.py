@@ -68,6 +68,20 @@ CACHES = {
     }
 }
 
+# Errors reach the container log in production too. Django's default sends a crash's traceback
+# only to mail_admins there, which this app has none of, so a 500 left no trace. Tracebacks
+# carry no request headers and no local variables, so the routing key never lands in the log.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {"plain": {"format": "%(asctime)s %(levelname)s %(name)s: %(message)s"}},
+    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "plain"}},
+    "loggers": {
+        "django.request": {"handlers": ["console"], "level": "ERROR", "propagate": False},
+        "waypoint": {"handlers": ["console"], "level": "INFO", "propagate": False},
+    },
+}
+
 USE_TZ = True
 TIME_ZONE = "UTC"
 APPEND_SLASH = False

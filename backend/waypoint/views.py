@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 
 from django.conf import settings
@@ -22,6 +23,7 @@ from waypoint.serializers import (
 )
 
 ERRORS = {400: ErrorSerializer, 404: ErrorSerializer, 502: ErrorSerializer}
+log = logging.getLogger(__name__)
 
 
 def _meta(weather_fetched: int, demo: bool) -> dict:
@@ -47,6 +49,8 @@ def _upstream(fn):
     except NotFound as e:
         return Response({"detail": str(e)}, status=404)
     except ProviderError as e:
+        # A failing upstream is not a bug in this app: one line, no traceback.
+        log.warning("upstream failed: %s: %s", e.__class__.__name__, e)
         return Response({"detail": str(e)}, status=502)
 
 

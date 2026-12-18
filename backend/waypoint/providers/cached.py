@@ -16,9 +16,10 @@ from typing import Any, Protocol
 
 from waypoint.engine.model import LonLat, Route
 
-from .base import HourWeather, Place, RoutingProvider, WeatherProvider
+from .base import HourWeather, PartialRoutes, Place, RoutingProvider, WeatherProvider
 
 HOUR = timedelta(hours=1)
+PARTIAL_TTL = 60  # seconds a partial route set stays cached
 _FETCH_LOCK = threading.Lock()
 
 
@@ -118,5 +119,9 @@ class CachedRouting:
         if hit is not None:
             return hit
         routes = self.provider.routes(origin, destination)
-        self.cache.set_many({key: routes})
+        # A partial set is held only for a minute, so the next plan of this trip asks for the rest.
+        if isinstance(routes, PartialRoutes):
+            self.cache.set_many({key: routes}, timeout=PARTIAL_TTL)
+        else:
+            self.cache.set_many({key: routes})
         return routes

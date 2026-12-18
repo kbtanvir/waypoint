@@ -17,7 +17,7 @@ import httpx
 from waypoint.engine.geo import haversine_mi
 from waypoint.engine.model import Leg, LonLat, Route
 
-from .base import NotFound, Place, ProviderError
+from .base import Busy, NotFound, PartialRoutes, Place, ProviderError
 
 BASE_URL = "https://api.heigit.org"
 DIRECTIONS_PATH = "/openrouteservice/v2/directions/driving-hgv/geojson"
@@ -34,6 +34,7 @@ SPUR_MI = 0.5  # a dead-end detour to a via-point longer than this is cut out
 SAME_ROAD_MI = 0.06  # the way out and the way back of a spur run this close (two carriageways)
 MAX_SPUR_POINTS = 400  # how far a spur is followed
 MI_PER_DEG = 69.055
+BUSY = "The routing service is busy. Wait a minute and try again."
 
 
 class Unroutable(ProviderError):
@@ -59,9 +60,8 @@ class OrsRouting:
         except httpx.HTTPError as e:
             raise ProviderError(f"routing service unreachable: {e.__class__.__name__}") from e
         self._sent(path, r)
-        if r.status_code != 200:
-            raise ProviderError(f"routing service returned {r.status_code}")
-        return r.json()
+        _check(r, unroutable=False)
+        return _body(r)
 
     def _post(self, path: str, body: dict) -> dict:
         try:
@@ -69,24 +69,21 @@ class OrsRouting:
         except httpx.HTTPError as e:
             raise ProviderError(f"routing service unreachable: {e.__class__.__name__}") from e
         self._sent(path, r)
-        if r.status_code != 200:
-            detail = ""
-            try:
-                detail = r.json().get("error", {}).get("message", "")
-            except ValueError:
-                pass
-            message = f"routing service returned {r.status_code}{': ' + detail if detail else ''}"
-            raise (Unroutable if r.status_code == 404 else ProviderError)(message)
-        return r.json()
+        _check(r, unroutable=True)
+        return _body(r)
 
     def _geocode(self, text: str) -> Place:
         data = self._get(GEOCODE_PATH, {"text": text, "size": 1, "boundary.country": "US"})
         features = data.get("features") or []
         if not features:
             raise NotFound(f"Could not find {text!r}")
-        f = features[0]
-        lon, lat = f["geometry"]["coordinates"]
-        return Place(label=f["properties"].get("label", text), position=(lon, lat))
+        try:
+            f = features[0]
+            lon, lat = f["geometry"]["coordinates"][:2]
+            label = (f.get("properties") or {}).get("label") or text
+            return Place(label=str(label), position=(float(lon), float(lat)))
+        except (KeyError, TypeError, ValueError, AttributeError) as e:
+            raise ProviderError("geocoding service returned a place it could not describe") from e
 
     def locate(self, origin: str, destination: str) -> tuple[Place, Place]:
         return self._geocode(origin), self._geocode(destination)
@@ -103,14 +100,20 @@ class OrsRouting:
         features = self._post(DIRECTIONS_PATH, body).get("features") or []
         if not features:
             raise ProviderError("routing service returned no routes")
-        out = []
-        for f in features:
-            props = f["properties"]
-            geometry = [(c[0], c[1]) for c in f["geometry"]["coordinates"]]
-            # One segment per stretch between points: steps run on across the via-point.
-            steps = [s for seg in props.get("segments", []) for s in seg.get("steps", [])]
-            out.append(Raw(props["summary"], geometry, steps, props.get("way_points") or []))
-        return out
+        try:
+            out = []
+            for f in features:
+                props = f["properties"]
+                geometry = [(float(c[0]), float(c[1])) for c in f["geometry"]["coordinates"]]
+                # One segment per stretch between points: steps run on across the via-point.
+                steps = [s for seg in props.get("segments") or [] for s in seg.get("steps") or []]
+                summary = {"distance": float(props["summary"]["distance"]), "duration": float(props["summary"]["duration"])}
+                if len(geometry) < 2 or any(not isinstance(s, dict) for s in steps):
+                    raise ValueError("too short, or a step that is not an object")
+                out.append(Raw(summary, geometry, steps, props.get("way_points") or []))
+            return out
+        except (KeyError, TypeError, ValueError, IndexError, AttributeError) as e:
+            raise ProviderError("routing service returned a route it could not describe") from e
 
     def routes(self, origin: Place, destination: Place) -> list[Route]:
         a, b = origin.position, destination.position
@@ -124,28 +127,34 @@ class OrsRouting:
         direct = self._directions([a, b])[0]
         kept = [direct]
         names = ["Direct"]
-        for side in (1, -1):
-            # Every offset on this side, then the fastest that is not a repeat of a kept route.
-            # A via-point in a grid of farm roads makes a slow box; one near a highway does not.
-            best: Raw | None = None
-            for frac in VIA_OFFSETS:
-                try:
-                    variant = self._directions([a, _via(a, b, side, frac), b])[0]
-                except Unroutable:
-                    continue
-                if variant.summary["duration"] > MAX_SLOWER * direct.summary["duration"]:
-                    continue
-                if best is not None and variant.summary["duration"] >= best.summary["duration"]:
-                    continue
-                if all(shared(variant.geometry, k.geometry) <= MAX_SHARED for k in kept):
-                    best = variant
-            if best is not None:
-                kept.append(self._despur(a, b, best))  # only the one kept: spurs cost a call each
-                names.append(_side_name(a, b, side))
+        busy = False
+        try:
+            for side in (1, -1):
+                # Every offset on this side, then the fastest that is not a repeat of a kept route.
+                # A via-point in a grid of farm roads makes a slow box; one near a highway does not.
+                best: Raw | None = None
+                for frac in VIA_OFFSETS:
+                    try:
+                        variant = self._directions([a, _via(a, b, side, frac), b])[0]
+                    except Unroutable:
+                        continue
+                    if variant.summary["duration"] > MAX_SLOWER * direct.summary["duration"]:
+                        continue
+                    if best is not None and variant.summary["duration"] >= best.summary["duration"]:
+                        continue
+                    if all(shared(variant.geometry, k.geometry) <= MAX_SHARED for k in kept):
+                        best = variant
+                if best is not None:
+                    kept.append(self._despur(a, b, best))  # only the one kept: spurs cost a call each
+                    names.append(_side_name(a, b, side))
+        except Busy:
+            # The direct route is in hand: show what was found rather than fail the whole trip.
+            busy = True
         base = _road_miles(direct.steps)
         vias = [_main_road(direct.steps)] + [_distinct_road(r.steps, base) for r in kept[1:]]
         order = sorted(range(len(kept)), key=lambda i: kept[i].summary["duration"])  # fastest first
-        return _build([kept[i] for i in order], [names[i] for i in order], [vias[i] for i in order])
+        built = _build([kept[i] for i in order], [names[i] for i in order], [vias[i] for i in order])
+        return PartialRoutes(built) if busy else built
 
 
     def _despur(self, a: LonLat, b: LonLat, r: Raw) -> Raw:
@@ -156,6 +165,41 @@ class OrsRouting:
             if haversine_mi(r.geometry[i], r.geometry[r.way_points[1]]) > SPUR_MI:
                 r = self._directions([a, r.geometry[i], b])[0]
         return r
+
+
+def _check(r: httpx.Response, unroutable: bool) -> None:
+    """Raise for any reply but a 200. A busy service gets words a driver can act on."""
+    if r.status_code == 200:
+        return
+    if r.status_code == 429:
+        raise Busy(BUSY)
+    detail = _error_detail(r)
+    message = f"routing service returned {r.status_code}{': ' + detail if detail else ''}"
+    raise (Unroutable if unroutable and r.status_code == 404 else ProviderError)(message)
+
+
+def _error_detail(r: httpx.Response) -> str:
+    """The service's own error text, whatever shape the body takes: {"error": {"message": ...}},
+    {"error": "..."}, a list, plain text or nothing at all."""
+    try:
+        data = r.json()
+    except ValueError:
+        return ""
+    err = data.get("error") if isinstance(data, dict) else None
+    if isinstance(err, dict):
+        err = err.get("message")
+    return " ".join(err.split())[:200] if isinstance(err, str) else ""
+
+
+def _body(r: httpx.Response) -> dict:
+    """A 200 reply as a JSON object, or a ProviderError."""
+    try:
+        data = r.json()
+    except ValueError as e:
+        raise ProviderError("routing service returned a reply that is not JSON") from e
+    if not isinstance(data, dict):
+        raise ProviderError("routing service returned a reply that is not a JSON object")
+    return data
 
 
 @dataclass(frozen=True)

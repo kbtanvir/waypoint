@@ -17,6 +17,15 @@ class NotFound(ProviderError):
     """A place name could not be geocoded."""
 
 
+class Busy(ProviderError):
+    """An upstream service is limiting how often we call it: worth trying again in a minute."""
+
+
+class PartialRoutes(list):
+    """The routes a trip found before the routing service turned busy. They are shown, but kept
+    in the cache only briefly, so a later plan of the same trip asks again for the full set."""
+
+
 @dataclass(frozen=True)
 class Place:
     label: str

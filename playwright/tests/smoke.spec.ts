@@ -442,6 +442,24 @@ test('@phone without WebGL the map steps aside and the trip still plans', async 
   await expectWorksWithoutMap(page);
 });
 
+test('a busy routing service says to wait, and the last plan stays on screen', async ({ page }) => {
+  await boot(page);
+  await expect(page.getByTestId('route-card')).toHaveCount(3);
+  // The body the backend sends when the routing service answers 429.
+  await page.route('**/api/trips', (route) => route.fulfill({
+    status: 502, json: { detail: 'The routing service is busy. Wait a minute and try again.' },
+  }));
+  await page.getByLabel('Load weight (lb)').fill('40000');
+  await expect(page.getByRole('alert')).toHaveText('The routing service is busy. Wait a minute and try again.');
+  await expect(page.getByTestId('route-card')).toHaveCount(3);
+  await expect(page.getByTestId('route-name')).toHaveText('Direct');
+  // A minute later it answers again, and the message goes.
+  await page.unroute('**/api/trips');
+  await page.getByLabel('Load weight (lb)').fill('35000');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByTestId('route-name')).toHaveText('Direct');
+});
+
 test('an unexpected error shows a message and a reload, never a blank page', async ({ page }) => {
   // A malformed plan makes rendering throw; the error boundary catches it.
   await page.route('**/api/trips', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"trip":{}}' }));

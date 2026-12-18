@@ -7,7 +7,8 @@ import pytest
 
 from waypoint.engine.geo import haversine_mi
 from waypoint.providers import ors
-from waypoint.providers.base import Place
+from waypoint.providers.base import Busy, PartialRoutes, Place, ProviderError
+from waypoint.providers.cached import PARTIAL_TTL, CachedRouting
 
 CHICAGO, DETROIT = (-87.63, 41.88), (-83.05, 42.33)
 GARY, HAMMOND = (-87.35, 41.60), (-87.50, 41.62)  # under 62 mi apart
@@ -92,16 +93,16 @@ def test_a_side_whose_variants_all_repeat_a_kept_route_is_dropped():
     assert r.requests == 1 + 2 * len(ors.VIA_OFFSETS)
 
 
-def test_other_errors_are_not_retried():
+def test_a_failure_other_than_busy_part_way_still_fails_the_trip():
     def handler(req):
         c = json.loads(req.content)["coordinates"]
         if len(c) == 2:
             return httpx.Response(200, json={"features": [feature([tuple(p) for p in c], 322)]})
-        return httpx.Response(429, json={"error": {"message": "Rate limit exceeded"}})
+        return httpx.Response(500, json={"error": {"message": "Internal error"}})
 
-    with pytest.raises(ors.ProviderError, match="429") as e:
+    with pytest.raises(ors.ProviderError, match="500: Internal error") as e:
         router(handler).routes(Place("Chicago", CHICAGO), Place("Detroit", DETROIT))
-    assert not isinstance(e.value, ors.Unroutable)
+    assert not isinstance(e.value, (ors.Unroutable, Busy))
 
 
 def test_short_trips_still_use_the_alternatives_api():
@@ -182,3 +183,152 @@ def test_each_side_keeps_its_fastest_distinct_variant():
 
     routes = router(handler).routes(Place("Chicago", CHICAGO), Place("Detroit", DETROIT))
     assert [(x.name, x.duration_min) for x in routes] == [("Direct", 322), ("Northern", 340), ("Southern", 340)]
+
+
+# ---- every reply the service can send ---------------------------------------------------------
+
+# The error bodies seen, or plausible, from the service and the gateway in front of it.
+ERROR_BODIES = [
+    {"json": {"error": {"code": 2004, "message": "Request parameters exceed the server limits"}}},
+    {"json": {"error": "Rate limit exceeded"}},  # a string, not an object: this one used to crash
+    {"json": {"error": 5}},
+    {"json": {"error": None}},
+    {"json": {"message": "no error key"}},
+    {"json": ["a", "list"]},
+    {"json": "just a string"},
+    {"json": None},
+    {"text": "<html><body>502 Bad Gateway</body></html>"},
+    {"content": b""},
+    {"content": b"\xff\xfe not utf-8"},
+]
+
+
+def answer(status, body):
+    return lambda req: httpx.Response(status, **body)
+
+
+@pytest.mark.parametrize("body", ERROR_BODIES)
+@pytest.mark.parametrize("status", [400, 403, 500, 502, 503])
+def test_any_error_body_becomes_a_provider_error(status, body):
+    for call in (
+        lambda r: r.routes(Place("Chicago", CHICAGO), Place("Detroit", DETROIT)),
+        lambda r: r.locate("Chicago", "Detroit"),
+    ):
+        with pytest.raises(ProviderError, match=f"returned {status}") as e:
+            call(router(answer(status, body)))
+        assert not isinstance(e.value, Busy)
+
+
+@pytest.mark.parametrize("body", ERROR_BODIES)
+def test_busy_says_so_plainly_whatever_the_body(body):
+    for call in (
+        lambda r: r.routes(Place("Chicago", CHICAGO), Place("Detroit", DETROIT)),
+        lambda r: r.routes(Place("Gary", GARY), Place("Hammond", HAMMOND)),
+        lambda r: r.locate("Chicago", "Detroit"),
+    ):
+        with pytest.raises(Busy) as e:
+            call(router(answer(429, body)))
+        assert str(e.value) == "The routing service is busy. Wait a minute and try again."
+
+
+def test_the_error_message_keeps_the_service_words_but_not_markup_or_length():
+    r = ors.OrsRouting("test-key")
+    say = lambda **body: ors._error_detail(httpx.Response(400, **body))  # noqa: E731
+    assert say(json={"error": {"message": "Point is out of range"}}) == "Point is out of range"
+    assert say(json={"error": "Rate  limit\nexceeded"}) == "Rate limit exceeded"
+    assert say(json={"error": {"message": ["nested"]}}) == ""
+    assert len(say(json={"error": "x" * 5000})) == 200
+    assert say(text="<html>oops</html>") == ""
+    assert r.requests == 0
+
+
+BAD_ROUTE_REPLIES = [
+    {"content": b"not json"},
+    {"json": ["features"]},
+    {"json": {"features": "nope"}},
+    {"json": {"features": [{}]}},
+    {"json": {"features": [{"geometry": {"coordinates": [[1, 2]]}, "properties": {"summary": {"distance": 1, "duration": 1}}}]}},
+    {"json": {"features": [{"geometry": {"coordinates": [[1, 2], [3]]}, "properties": {"summary": {"distance": 1, "duration": 1}}}]}},
+    {"json": {"features": [{"geometry": {"coordinates": [[1, 2], [3, 4]]}, "properties": {"summary": {"distance": "far"}}}]}},
+    {"json": {"features": [{"geometry": {"coordinates": [[1, 2], [3, 4]]}, "properties": {"summary": {"distance": 1, "duration": 1},
+                                                                                         "segments": [{"steps": ["walk"]}]}}]}},
+]
+
+
+@pytest.mark.parametrize("body", BAD_ROUTE_REPLIES)
+@pytest.mark.parametrize("ends", [(CHICAGO, DETROIT), (GARY, HAMMOND)], ids=["built", "alternatives"])
+def test_a_200_with_a_route_that_makes_no_sense_is_a_provider_error(body, ends):
+    with pytest.raises(ProviderError):
+        router(answer(200, body)).routes(Place("A", ends[0]), Place("B", ends[1]))
+
+
+@pytest.mark.parametrize("body", [
+    {"content": b"not json"},
+    {"json": []},
+    {"json": {"features": [{"geometry": None}]}},
+    {"json": {"features": [{"geometry": {"coordinates": ["a", "b"]}}]}},
+    {"json": {"features": [{"geometry": {"coordinates": [1]}}]}},
+])
+def test_a_200_with_a_place_that_makes_no_sense_is_a_provider_error(body):
+    with pytest.raises(ProviderError):
+        router(answer(200, body)).locate("Chicago", "Detroit")
+
+
+# ---- a busy service part way through a trip ---------------------------------------------------
+
+
+def three_way(busy_after: int):
+    """Direct, then variants north and south; the service turns busy after `busy_after` calls."""
+    calls = []
+
+    def handler(req):
+        calls.append(1)
+        if len(calls) > busy_after:
+            return httpx.Response(429, json={"error": "Rate limit exceeded"})
+        c = [tuple(p) for p in json.loads(req.content)["coordinates"]]
+        if len(c) == 2:
+            return httpx.Response(200, json={"features": [feature(c, 322)]})
+        north = c[1][1] > (c[0][1] + c[2][1]) / 2
+        return httpx.Response(200, json={"features": [feature(c, 340 if north else 360, "US-12" if north else "I-80")]})
+
+    return handler
+
+
+def test_busy_after_the_direct_route_returns_the_routes_already_found():
+    trip = (Place("Chicago", CHICAGO), Place("Detroit", DETROIT))
+    only_direct = router(three_way(busy_after=1)).routes(*trip)
+    assert isinstance(only_direct, PartialRoutes) and [x.name for x in only_direct] == ["Direct"]
+    # Every northern offset answered; the service turned busy on the south side.
+    two = router(three_way(busy_after=1 + len(ors.VIA_OFFSETS))).routes(*trip)
+    assert isinstance(two, PartialRoutes) and [x.name for x in two] == ["Direct", "Northern"]
+    whole = router(three_way(busy_after=99)).routes(*trip)
+    assert not isinstance(whole, PartialRoutes) and [x.name for x in whole] == ["Direct", "Northern", "Southern"]
+
+
+def test_busy_on_the_direct_route_fails_the_trip_with_the_plain_message():
+    with pytest.raises(Busy, match="Wait a minute"):
+        router(three_way(busy_after=0)).routes(Place("Chicago", CHICAGO), Place("Detroit", DETROIT))
+
+
+class TimedCache(dict):
+    """A cache that remembers the timeout each key was stored with."""
+
+    def __init__(self):
+        super().__init__()
+        self.timeouts = {}
+
+    def get_many(self, keys):
+        return {k: self[k] for k in keys if k in self}
+
+    def set_many(self, data, timeout="default"):
+        self.update(data)
+        self.timeouts.update({k: timeout for k in data})
+
+
+def test_a_partial_set_is_cached_for_a_minute_and_a_whole_one_for_the_usual_time():
+    trip = (Place("Chicago", CHICAGO), Place("Detroit", DETROIT))
+    partial, whole = TimedCache(), TimedCache()
+    CachedRouting(router(three_way(busy_after=1)), partial).routes(*trip)
+    CachedRouting(router(three_way(busy_after=99)), whole).routes(*trip)
+    assert list(partial.timeouts.values()) == [PARTIAL_TTL] == [60]
+    assert list(whole.timeouts.values()) == ["default"]  # the cache's own lifetime, never None (forever)
