@@ -302,6 +302,75 @@ def test_a_failing_weather_service_is_plain_words_and_the_reason_is_logged(servi
     assert ("ConnectError" if fault == "down" else str(fault)) in lines.records[0].getMessage()
 
 
+SERIES = ("wind_speed_10m", "wind_direction_10m", "rain", "showers", "snowfall")
+
+
+def good_weather(req) -> list[dict]:
+    """A calm, complete reply: every place and hour asked for."""
+    q = req.url.params
+    start, end = (datetime.fromisoformat(q[k]) for k in ("start_hour", "end_hour"))
+    n = int((end - start) / timedelta(hours=1)) + 1
+    times = [(start + timedelta(hours=i)).strftime("%Y-%m-%dT%H:%M") for i in range(n)]
+    return [{"hourly": {"time": list(times), **{k: [1.0] * n for k in SERIES}}} for _ in q["latitude"].split(",")]
+
+
+def with_value(value):
+    def change(locations):
+        locations[-1]["hourly"]["rain"][0] = value
+        return locations
+
+    return change
+
+
+def without(*path):
+    def change(locations):
+        at = locations[-1]
+        for key in path[:-1]:
+            at = at[key]
+        del at[path[-1]]
+        return locations
+
+    return change
+
+
+@pytest.mark.parametrize("view", [TripView, FramesView])
+def test_the_complete_weather_reply_the_bad_ones_are_made_from_is_accepted(service, monkeypatch, view):
+    weather_that(monkeypatch, lambda req: httpx.Response(200, json=good_weather(req)))
+    assert post(view, body("Dallas, TX", "Houston, TX")).status_code == 200
+
+
+@pytest.mark.parametrize("view", [TripView, FramesView])
+@pytest.mark.parametrize("bad", [
+    pytest.param("<html>Service unavailable</html>", id="html"),
+    pytest.param("", id="empty"),
+    pytest.param(lambda locs: {"x": 1}, id="one-unknown-object"),
+    pytest.param(lambda locs: [{"x": 1} for _ in locs], id="unknown-objects"),
+    pytest.param(lambda locs: [None for _ in locs], id="nulls"),
+    pytest.param(lambda locs: None, id="null"),
+    pytest.param(lambda locs: [{"hourly": None} for _ in locs], id="hourly-null"),
+    pytest.param(without("hourly"), id="no-hourly"),
+    pytest.param(without("hourly", "time"), id="no-time"),
+    pytest.param(without("hourly", "rain"), id="no-series"),
+    pytest.param(without("hourly", "rain", -1), id="series-shorter-than-time"),
+    pytest.param(with_value(None), id="value-null"),
+    pytest.param(with_value("heavy"), id="value-words"),
+    pytest.param(with_value([1.0]), id="value-list"),
+    pytest.param(with_value(float("nan")), id="value-nan"),
+    pytest.param(with_value(10**400), id="value-too-long"),
+])
+def test_an_unreadable_weather_reply_is_plain_words_and_the_reason_is_logged(service, grab, monkeypatch, view, bad):
+    def handler(req):
+        text = bad if isinstance(bad, str) else json.dumps(bad(good_weather(req)))
+        return httpx.Response(200, text=text)
+
+    weather_that(monkeypatch, handler)
+    lines = grab("waypoint")
+    r = post(view, body("Dallas, TX", "Houston, TX"))
+    assert (r.status_code, r.data) == (503, {"detail": "The weather service isn't answering. Try again in a minute."})
+    [record] = lines.records
+    assert record.getMessage().startswith("upstream failed: WeatherError: weather service ")
+
+
 # ---- one request's time ----------------------------------------------------------------------------
 
 

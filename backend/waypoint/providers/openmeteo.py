@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 from datetime import datetime, timedelta
 from typing import Callable
@@ -56,11 +57,16 @@ class OpenMeteoWeather:
             "start_hour": start.strftime("%Y-%m-%dT%H:%M"),
             "end_hour": end.strftime("%Y-%m-%dT%H:%M"),
         }
-        data = self._get(params).json()
-        locations = data if isinstance(data, list) else [data]
-        if len(locations) != len(points):
-            raise WeatherError("weather service returned the wrong number of locations")
-        return [self._series(loc["hourly"], hours) for loc in locations]
+        r = self._get(params)
+        try:
+            data = r.json()
+            locations = data if isinstance(data, list) else [data]
+            if len(locations) != len(points):
+                raise WeatherError("weather service returned the wrong number of locations")
+            return [self._series(loc["hourly"], hours) for loc in locations]
+        except (ValueError, TypeError, LookupError, OverflowError) as e:
+            # A 200 whose body is not JSON, or not the shape asked for.
+            raise WeatherError(f"weather service sent a reply that cannot be read: {e.__class__.__name__}: {e}"[:200]) from e
 
     def _get(self, params: dict) -> httpx.Response:
         """GET with retries: on 429 or 5xx, wait as long as Retry-After says (or back off), then try again."""
@@ -99,6 +105,8 @@ class OpenMeteoWeather:
             v = h[key][i]
             if v is None:
                 raise WeatherError(f"weather service has no {key} for {h['time'][i]}")
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+                raise WeatherError(f"weather service sent {str(v)[:40]!r} as {key} for {h['time'][i]}")
             return float(v)
 
         return [
