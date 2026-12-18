@@ -23,7 +23,7 @@ from zoneinfo import ZoneInfo
 
 from waypoint.engine.model import LonLat, Route
 
-from .base import HourWeather, Place
+from .base import HourWeather, Place, forecast_horizon
 
 SCENARIO_TZ = ZoneInfo("America/Chicago")
 MI_PER_DEG_LAT = 69.055
@@ -88,8 +88,8 @@ class FakeRouting:
     name = "fake"
 
     def locate(self, origin: str, destination: str) -> tuple[Place, Place]:
-        # Every trip is the scenario's; the labels are kept so the UI shows what was typed.
-        return Place(origin, CHICAGO), Place(destination, DETROIT)
+        # Every trip is the scenario's, and says so: the cities typed would put its storm on their roads.
+        return Place("Chicago, IL", CHICAGO), Place("Detroit, MI", DETROIT)
 
     def routes(self, origin: Place, destination: Place) -> list[Route]:
         return [
@@ -187,9 +187,9 @@ class FakeWeather:
     cache_ttl = 24 * 60 * 60  # the scenario only changes with its epoch, which is in the namespace
 
     @staticmethod
-    def forecast_end(now: datetime) -> None:
-        """The simulation has no horizon."""
-        return None
+    def forecast_end(now: datetime) -> datetime:
+        """The simulation could run on; it stops where the live forecast does, so both refuse the same trips."""
+        return forecast_horizon(now)
 
     def __init__(self, now: datetime):
         self.epoch = scenario_epoch(now)

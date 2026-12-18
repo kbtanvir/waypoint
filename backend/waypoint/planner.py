@@ -109,7 +109,9 @@ class TripPlan:
 
 
 def plan_trip(trip: Trip, routing: CachedRouting, weather: CachedWeather, now: datetime | None = None) -> TripPlan:
+    now = now or datetime.now(timezone.utc)
     origin, destination = _locate(trip, routing)
+    _check_departure(trip, origin, weather, now)  # before any directions call is spent
     routes = routing.routes(origin, destination)
     frame_start = trip.frame_start
     fetched_before = weather.fetched
@@ -123,7 +125,7 @@ def plan_trip(trip: Trip, routing: CachedRouting, weather: CachedWeather, now: d
             eta = trip.depart_at + timedelta(minutes=eta_min)
             hour = int(round_half_up((eta - frame_start) / HOUR, 0))  # forecast hour nearest the ETA
             pending.append((route, s, eta_min, eta, hour))
-    _check_forecast_reaches(trip, origin, max(hour for *_, hour in pending), weather, now or datetime.now(timezone.utc))
+    _check_forecast_reaches(trip, origin, max(hour for *_, hour in pending), weather, now)
     forecasts = weather.at([(s.position, frame_start + hour * HOUR) for _, s, _, _, hour in pending])
 
     by_route: dict[str, list[Checkpoint]] = {r.id: [] for r in routes}
@@ -155,14 +157,27 @@ def plan_trip(trip: Trip, routing: CachedRouting, weather: CachedWeather, now: d
     )
 
 
+def _local(at: datetime, place: Place) -> str:
+    t = at.astimezone(ZoneInfo(zone_at(place.position)))
+    return f"{t:%b %-d, %H:%M} {t:%Z}"
+
+
+def _check_departure(trip: Trip, origin: Place, weather: CachedWeather, now: datetime) -> None:
+    """The weather map runs 48 hours from the departure hour: all of them must be forecast."""
+    end = weather.provider.forecast_end(now)
+    if end is None or trip.frame_start + FRAME_HOURS * HOUR <= end:
+        return
+    raise InvalidTrip("departAt", f"Leave by {_local(end - FRAME_HOURS * HOUR, origin)} at the latest. "
+                                  f"The forecast ends at {_local(end, origin)}, and the weather map needs the 48 hours after you leave.")
+
+
 def _check_forecast_reaches(trip: Trip, origin: Place, last_hour: int, weather: CachedWeather, now: datetime) -> None:
     """Every checkpoint needs a forecast at its ETA: the arrival must be inside the forecast."""
     end = weather.provider.forecast_end(now)
     if end is None or trip.frame_start + last_hour * HOUR <= end:
         return
     latest = trip.depart_at - (trip.frame_start + last_hour * HOUR - end)
-    local = latest.astimezone(ZoneInfo(zone_at(origin.position)))
-    raise InvalidTrip("departAt", f"The forecast does not reach your arrival. Leave by {local:%b %-d, %H:%M} {local:%Z} at the latest.")
+    raise InvalidTrip("departAt", f"The forecast does not reach your arrival. Leave by {_local(latest, origin)} at the latest.")
 
 
 # ---- heatmap -----------------------------------------------------------------------------
@@ -259,8 +274,9 @@ def build_grid(routes: list[Route], max_cols: int, max_rows: int) -> Grid:
     return Grid(g_west, g_north, cell_lon, cell_lat, cols, rows, near, band)
 
 
-def build_frames(trip: Trip, routing: CachedRouting, weather: CachedWeather) -> Frames:
+def build_frames(trip: Trip, routing: CachedRouting, weather: CachedWeather, now: datetime | None = None) -> Frames:
     origin, destination = _locate(trip, routing)
+    _check_departure(trip, origin, weather, now or datetime.now(timezone.utc))
     routes = routing.routes(origin, destination)
     max_cols, max_rows = weather.provider.max_grid
     grid = build_grid(routes, max_cols, max_rows)

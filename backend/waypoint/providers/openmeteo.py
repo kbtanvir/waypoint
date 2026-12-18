@@ -10,15 +10,14 @@ import httpx
 
 from waypoint.engine.model import LonLat
 
-from .base import HourWeather, ProviderError
+from .base import HourWeather, WeatherError, call_timeout, forecast_horizon, time_left
 
 URL = "https://api.open-meteo.com/v1/forecast"
 BATCH = 100  # points per request
-TIMEOUT = httpx.Timeout(30.0)
+TIMEOUT_S = 30.0
 MM_PER_INCH = 25.4
 RETRIES = 3  # after the first try, on 429 and 5xx
 BACKOFF_S = 1.0  # first wait when the service names none; doubles each time
-FORECAST_DAYS = 16  # how far ahead the service forecasts
 MAX_WAIT_S = 10.0  # a longer Retry-After gives up at once rather than hold the request open
 
 
@@ -32,10 +31,10 @@ class OpenMeteoWeather:
     @staticmethod
     def forecast_end(now: datetime) -> datetime:
         """The last hour the forecast reaches: 16 days from the start of today, UTC."""
-        return now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=FORECAST_DAYS) - timedelta(hours=1)
+        return forecast_horizon(now)
 
     def __init__(self, sleep: Callable[[float], None] = time.sleep):
-        self._client = httpx.Client(timeout=TIMEOUT)
+        self._client = httpx.Client(timeout=TIMEOUT_S)
         self._sleep = sleep
         self.requests = 0  # calls made, retries included
 
@@ -60,7 +59,7 @@ class OpenMeteoWeather:
         data = self._get(params).json()
         locations = data if isinstance(data, list) else [data]
         if len(locations) != len(points):
-            raise ProviderError("weather service returned the wrong number of locations")
+            raise WeatherError("weather service returned the wrong number of locations")
         return [self._series(loc["hourly"], hours) for loc in locations]
 
     def _get(self, params: dict) -> httpx.Response:
@@ -69,34 +68,37 @@ class OpenMeteoWeather:
         for attempt in range(RETRIES + 1):
             self.requests += 1
             try:
-                r = self._client.get(URL, params=params)
+                r = self._client.get(URL, params=params, timeout=call_timeout(TIMEOUT_S, WeatherError))
             except httpx.HTTPError as e:
                 if attempt == RETRIES:
-                    raise ProviderError(f"weather service unreachable: {e.__class__.__name__}") from e
+                    raise WeatherError(f"weather service unreachable: {e.__class__.__name__}") from e
                 r = None
             if r is not None and r.status_code == 200:
                 return r
             if r is not None and r.status_code != 429 and r.status_code < 500:
-                raise ProviderError(f"weather service returned {r.status_code}")
+                raise WeatherError(f"weather service returned {r.status_code}")
             asked = _retry_after(r) if r is not None else None
             if asked is not None and asked > MAX_WAIT_S:
-                raise ProviderError(f"weather service is busy; it asks to wait {asked:.0f} s")
+                raise WeatherError(f"weather service is busy; it asks to wait {asked:.0f} s")
             if attempt == RETRIES:
                 break
-            self._sleep(asked if asked is not None else wait)
+            pause = asked if asked is not None else wait
+            if time_left(pause + 1.0, WeatherError) < pause + 1.0:
+                raise WeatherError(f"weather service is busy, and the request has no time to wait {pause:.0f} s")
+            self._sleep(pause)
             wait *= 2
-        raise ProviderError(f"weather service returned {r.status_code if r is not None else 'no answer'} after {RETRIES + 1} tries")
+        raise WeatherError(f"weather service returned {r.status_code if r is not None else 'no answer'} after {RETRIES + 1} tries")
 
     @staticmethod
     def _series(h: dict, hours: int) -> list[HourWeather]:
         n = len(h["time"])
         if n < hours:
-            raise ProviderError("weather service returned fewer hours than asked for")
+            raise WeatherError("weather service returned fewer hours than asked for")
 
         def at(key: str, i: int) -> float:
             v = h[key][i]
             if v is None:
-                raise ProviderError(f"weather service has no {key} for {h['time'][i]}")
+                raise WeatherError(f"weather service has no {key} for {h['time'][i]}")
             return float(v)
 
         return [

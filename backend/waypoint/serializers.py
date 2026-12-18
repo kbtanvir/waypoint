@@ -30,15 +30,21 @@ class TripInputSerializer(s.Serializer):
     )
 
     def validate(self, data: dict) -> dict:
+        if data["demo"]:
+            return data  # one scripted trip, whatever places are sent
         same = lambda t: " ".join(t.split()).lower()  # noqa: E731
         if same(data["origin"]) == same(data["destination"]):
             raise s.ValidationError({"destination": "Pick two different places."})
         return data
 
     def validate_departAt(self, value: datetime) -> datetime:
+        # The latest departure depends on the forecast, and the planner names it in the origin's time.
+        # Here, only dates no forecast could be near.
         now = datetime.now(timezone.utc)
-        if value < now - timedelta(days=1) or value > now + timedelta(days=14):
-            raise s.ValidationError("Departure must be within the next 14 days.")
+        if value < now - timedelta(days=1):
+            raise s.ValidationError("Pick a departure that is not in the past.")
+        if value > now + timedelta(days=366):
+            raise s.ValidationError("Pick a departure in the next two weeks.")
         return value
 
 

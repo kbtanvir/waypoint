@@ -11,7 +11,7 @@ from rest_framework.views import APIView
 
 from waypoint import providers
 from waypoint.planner import InvalidTrip, Trip, build_frames, plan_trip
-from waypoint.providers.base import NoRoute, NotFound, ProviderError
+from waypoint.providers.base import Busy, NoRoute, NotFound, ProviderError, WeatherError, request_budget
 from waypoint.providers.fake import scenario_epoch
 from waypoint.serializers import (
     ErrorSerializer,
@@ -26,6 +26,16 @@ from waypoint.serializers import (
 # plain-text page, and the driver would never see why the plan failed.
 ERRORS = {400: ErrorSerializer, 404: ErrorSerializer, 422: ErrorSerializer, 503: ErrorSerializer}
 log = logging.getLogger(__name__)
+
+# What a driver reads when a service fails; the technical reason goes to the log.
+ROUTING_DOWN = "The routing service isn't answering. Try again in a minute."
+WEATHER_DOWN = "The weather service isn't answering. Try again in a minute."
+
+
+def _plain(e: ProviderError) -> str:
+    if isinstance(e, Busy):
+        return str(e)
+    return WEATHER_DOWN if isinstance(e, WeatherError) else ROUTING_DOWN
 
 
 def _meta(weather_fetched: int, demo: bool, partial: bool = False) -> dict:
@@ -48,7 +58,8 @@ def _read_trip(request: Request) -> tuple[Trip, bool] | Response:
 
 def _upstream(fn):
     try:
-        return fn()
+        with request_budget():
+            return fn()
     except InvalidTrip as e:
         return Response({"detail": "Invalid trip.", "errors": {e.field: [str(e)]}}, status=400)
     except NotFound as e:
@@ -58,7 +69,7 @@ def _upstream(fn):
     except ProviderError as e:
         # A failing upstream is not a bug in this app: one line, no traceback.
         log.warning("upstream failed: %s: %s", e.__class__.__name__, e)
-        return Response({"detail": str(e)}, status=503)
+        return Response({"detail": _plain(e)}, status=503)
 
 
 class HealthView(APIView):

@@ -27,10 +27,12 @@ from django.core.cache import cache as django_cache  # noqa: E402
 from django.test import Client  # noqa: E402
 from rest_framework.test import APIRequestFactory  # noqa: E402
 
-from waypoint import providers  # noqa: E402
+from waypoint import providers, views  # noqa: E402
 from waypoint.engine.geo import haversine_mi  # noqa: E402
 from waypoint.providers import ors  # noqa: E402
+from waypoint.providers.base import CONNECT_S, REQUEST_BUDGET_S, RoutingError, call_timeout, request_budget, time_left  # noqa: E402
 from waypoint.providers.fake import FakeWeather, scenario_epoch  # noqa: E402
+from waypoint.providers.openmeteo import OpenMeteoWeather  # noqa: E402
 from waypoint.views import FramesView, TripView  # noqa: E402
 
 KEY = "test-routing-key-7f3a9c"  # must never reach the log
@@ -266,3 +268,107 @@ def test_an_upstream_failure_is_one_line_in_the_log(service, grab):
     [record] = lines.records
     assert record.levelno == logging.WARNING and not record.exc_info
     assert record.getMessage() == "upstream failed: Busy: The routing service is busy. Wait a minute and try again."
+
+
+# ---- a service that fails: plain words for the driver, the reason in the log ----------------------
+
+
+def weather_that(monkeypatch, handler, sleep=lambda s: None):
+    w = OpenMeteoWeather(sleep=sleep)
+    w._client = httpx.Client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(providers, "_live_weather", lambda: w)
+
+
+def test_an_unreachable_routing_service_is_plain_words_and_the_reason_is_logged(service, grab):
+    service.fault = httpx.ConnectError("refused")
+    lines = grab("waypoint")
+    r = post(TripView, body("Dallas, TX", "Houston, TX"))
+    assert (r.status_code, r.data) == (503, {"detail": "The routing service isn't answering. Try again in a minute."})
+    assert "ConnectError" in lines.records[0].getMessage()
+
+
+@pytest.mark.parametrize("view", [TripView, FramesView])
+@pytest.mark.parametrize("fault", [500, 429, "down"])
+def test_a_failing_weather_service_is_plain_words_and_the_reason_is_logged(service, grab, monkeypatch, view, fault):
+    def handler(req):
+        if fault == "down":
+            raise httpx.ConnectError("refused")
+        return httpx.Response(fault)
+
+    weather_that(monkeypatch, handler)
+    lines = grab("waypoint")
+    r = post(view, body("Dallas, TX", "Houston, TX"))
+    assert (r.status_code, r.data) == (503, {"detail": "The weather service isn't answering. Try again in a minute."})
+    assert ("ConnectError" if fault == "down" else str(fault)) in lines.records[0].getMessage()
+
+
+# ---- one request's time ----------------------------------------------------------------------------
+
+
+def test_routing_and_weather_together_finish_inside_the_request_budget(service, monkeypatch):
+    """Every call hangs for as long as it is allowed to: the reply is still the plain 503, in time."""
+    now = [0.0]
+    asked = []
+
+    def slow_routing(req):
+        now[0] += 6.0  # slow, but it answers
+        return service(req)
+
+    def hung_weather(req):
+        asked.append(req.extensions["timeout"]["read"])
+        now[0] += asked[-1]
+        raise httpx.ReadTimeout("slow")
+
+    r = ors.OrsRouting(KEY, clock=lambda: now[0])
+    r._client = httpx.Client(base_url=ors.BASE_URL, headers={"Authorization": KEY}, transport=httpx.MockTransport(slow_routing))
+    monkeypatch.setattr(providers, "_live_routing", lambda: r)
+    weather_that(monkeypatch, hung_weather, sleep=lambda s: now.__setitem__(0, now[0] + s))
+    monkeypatch.setattr(views, "request_budget", lambda: request_budget(clock=lambda: now[0]))
+
+    res = post(TripView, body("Kansas City, MO", "Denver, CO"))
+    assert (res.status_code, res.data) == (503, {"detail": "The weather service isn't answering. Try again in a minute."})
+    assert asked  # routing left the weather some time
+    assert now[0] <= REQUEST_BUDGET_S
+    assert REQUEST_BUDGET_S + CONNECT_S <= 50  # gunicorn stops a worker at 60 s; the rest is for planning
+
+
+def test_outside_a_request_a_call_keeps_its_own_timeout():
+    assert time_left(15.0, RoutingError) == 15.0
+    with request_budget(10.0, clock=lambda: 0.0):
+        assert time_left(15.0, RoutingError) == 10.0
+    assert time_left(15.0, RoutingError) == 15.0
+
+
+# ---- departures past the forecast, and the demo's own places ---------------------------------------
+
+
+@pytest.mark.parametrize("view", [TripView, FramesView])
+def test_a_departure_past_the_limit_names_it_before_any_route_is_asked_for(service, view):
+    now = datetime.now(timezone.utc)
+    r = post(view, body("Dallas, TX", "Houston, TX", departAt=(now + timedelta(days=15)).isoformat()))
+    assert r.status_code == 400
+    [message] = r.data["errors"]["departAt"]
+    assert message.startswith("Leave by ") and " C" in message  # Dallas's own time, CST or CDT
+    assert service.calls == 2  # the two place lookups
+
+
+def test_a_departure_no_calendar_can_hold_is_a_400(service):
+    r = post(TripView, body("Dallas, TX", "Houston, TX", departAt="9999-12-31T23:59:00Z"))
+    assert r.status_code == 400 and "departAt" in r.data["errors"]
+    assert service.calls == 0
+
+
+@pytest.mark.parametrize("origin,destination", [("Seattle, WA", "Spokane, WA"), ("Gary, IN", "gary,  in")])
+def test_the_demo_is_its_own_trip_whatever_places_are_sent(service, origin, destination):
+    r = post(TripView, body(origin, destination, demo=True))
+    assert r.status_code == 200
+    assert [r.data["trip"][k]["label"] for k in ("origin", "destination")] == ["Chicago, IL", "Detroit, MI"]
+    assert service.calls == 0
+
+
+def test_connecting_has_a_short_limit_of_its_own():
+    t = call_timeout(15.0, RoutingError)
+    assert (t.connect, t.read) == (CONNECT_S, 15.0)
+    with request_budget(3.0, clock=lambda: 0.0):
+        t = call_timeout(15.0, RoutingError)
+        assert (t.connect, t.read) == (3.0, 3.0)

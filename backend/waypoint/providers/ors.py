@@ -18,7 +18,7 @@ import httpx
 from waypoint.engine.geo import haversine_mi
 from waypoint.engine.model import Leg, LonLat, Route
 
-from .base import Busy, NoRoute, NotFound, PartialRoutes, Place, ProviderError
+from .base import Busy, NoRoute, NotFound, PartialRoutes, Place, ProviderError, RoutingError, call_timeout
 
 BASE_URL = "https://api.heigit.org"
 DIRECTIONS_PATH = "/openrouteservice/v2/directions/driving-hgv/geojson"
@@ -46,7 +46,7 @@ BUSY = "The routing service is busy. Wait a minute and try again."
 NO_ROUTE = "No truck route between these places."
 
 
-class Unroutable(ProviderError):
+class Unroutable(RoutingError):
     """The routing service could not route through the given points."""
 
 
@@ -67,18 +67,18 @@ class OrsRouting:
 
     def _get(self, path: str, params: dict) -> dict:
         try:
-            r = self._client.get(path, params=params)
+            r = self._client.get(path, params=params, timeout=call_timeout(TIMEOUT_S, RoutingError))
         except httpx.HTTPError as e:
-            raise ProviderError(f"routing service unreachable: {e.__class__.__name__}") from e
+            raise RoutingError(f"routing service unreachable: {e.__class__.__name__}") from e
         self._sent(path, r)
         _check(r, unroutable=False)
         return _body(r)
 
     def _post(self, path: str, body: dict, timeout: float = TIMEOUT_S) -> dict:
         try:
-            r = self._client.post(path, json=body, timeout=timeout)
+            r = self._client.post(path, json=body, timeout=call_timeout(timeout, RoutingError))
         except httpx.HTTPError as e:
-            raise ProviderError(f"routing service unreachable: {e.__class__.__name__}") from e
+            raise RoutingError(f"routing service unreachable: {e.__class__.__name__}") from e
         self._sent(path, r)
         _check(r, unroutable=True)
         return _body(r)
@@ -90,12 +90,12 @@ class OrsRouting:
             parsed = ((data.get("geocoding") or {}).get("query") or {}).get("parsed_text") or {}
             f = _choose(data.get("features") or [], parsed)
             if f is None:
-                raise NotFound(f"Could not find {text} in the US")
+                raise NotFound(f"Could not find {text} in the US.")
             lon, lat = f["geometry"]["coordinates"][:2]
             label = (f.get("properties") or {}).get("label") or text
             return Place(label=str(label), position=(float(lon), float(lat)))
         except (KeyError, TypeError, ValueError, AttributeError) as e:
-            raise ProviderError("geocoding service returned a place it could not describe") from e
+            raise RoutingError("geocoding service returned a place it could not describe") from e
 
     def locate(self, origin: str, destination: str) -> tuple[Place, Place]:
         return self._geocode(origin), self._geocode(destination)
@@ -111,7 +111,7 @@ class OrsRouting:
             body["alternative_routes"] = {"target_count": 3, "share_factor": 0.6, "weight_factor": 1.6}
         features = self._post(DIRECTIONS_PATH, body, timeout).get("features") or []
         if not features:
-            raise ProviderError("routing service returned no routes")
+            raise RoutingError("routing service returned no routes")
         try:
             out = []
             for f in features:
@@ -125,7 +125,7 @@ class OrsRouting:
                 out.append(Raw(summary, geometry, steps, props.get("way_points") or []))
             return out
         except (KeyError, TypeError, ValueError, IndexError, AttributeError) as e:
-            raise ProviderError("routing service returned a route it could not describe") from e
+            raise RoutingError("routing service returned a route it could not describe") from e
 
     def routes(self, origin: Place, destination: Place) -> list[Route]:
         a, b = origin.position, destination.position
@@ -237,7 +237,7 @@ def _check(r: httpx.Response, unroutable: bool) -> None:
     detail = _error_detail(r)
     message = f"routing service returned {r.status_code}{': ' + detail if detail else ''}"
     no_route = r.status_code == 404 or _error_code(r) in UNROUTABLE_CODES
-    raise (Unroutable if unroutable and no_route else ProviderError)(message)
+    raise (Unroutable if unroutable and no_route else RoutingError)(message)
 
 
 def _error_detail(r: httpx.Response) -> str:
@@ -258,9 +258,9 @@ def _body(r: httpx.Response) -> dict:
     try:
         data = r.json()
     except ValueError as e:
-        raise ProviderError("routing service returned a reply that is not JSON") from e
+        raise RoutingError("routing service returned a reply that is not JSON") from e
     if not isinstance(data, dict):
-        raise ProviderError("routing service returned a reply that is not a JSON object")
+        raise RoutingError("routing service returned a reply that is not a JSON object")
     return data
 
 

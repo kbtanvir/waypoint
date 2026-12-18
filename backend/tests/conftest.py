@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from waypoint.planner import Trip
+from waypoint.providers.base import forecast_horizon
 from waypoint.providers.cached import CachedRouting, CachedWeather
 from waypoint.providers.fake import FakeRouting, FakeWeather
 
@@ -26,6 +27,7 @@ def cache():
 @pytest.fixture
 def fake_weather():
     w = FakeWeather(EPOCH - timedelta(days=1))
+    w.forecast_end = lambda now: forecast_horizon(EPOCH - timedelta(days=1))  # today, for these tests
     assert w.epoch == EPOCH.astimezone(w.epoch.tzinfo)
     return w
 

@@ -11,7 +11,7 @@ import pytest
 from tests.conftest import DictCache
 from waypoint.engine.geo import haversine_mi
 from waypoint.engine.recommend import recommend
-from waypoint.planner import InvalidTrip, Trip, plan_trip
+from waypoint.planner import InvalidTrip, Trip, build_frames, plan_trip
 from waypoint.providers import ors
 from waypoint.providers.base import HourWeather, NoRoute, NotFound, PartialRoutes, Place, ProviderError
 from waypoint.providers.cached import CachedRouting, CachedWeather
@@ -243,19 +243,44 @@ def test_a_route_of_no_length_is_a_provider_error_not_a_crash():
 # ---- the forecast horizon -----------------------------------------------------------------------
 
 
-def test_a_trip_arriving_past_the_forecast_says_when_to_leave():
+def leave_by(message, depart, zone):
+    """The time a refusal names, as an aware datetime in the origin's zone."""
+    named = datetime.strptime(message.split("Leave by ")[1].split(" at the latest")[0].rsplit(" ", 1)[0], "%b %d, %H:%M")
+    return named.replace(year=depart.year if named.month <= depart.month else depart.year - 1, tzinfo=ZoneInfo(zone))
+
+
+def test_a_departure_whose_weather_map_passes_the_forecast_says_when_to_leave():
     end = NOW.replace(hour=0) + timedelta(days=16) - timedelta(hours=1)  # as Open-Meteo's would be
-    depart = NOW + timedelta(days=14)
+    depart = end - timedelta(hours=40)  # the trip would fit, the 48-hour map would not
     with pytest.raises(InvalidTrip) as e:
-        plan("New York, NY", "Los Angeles, CA", depart=depart, end=end)
+        plan("Chicago, IL", "Detroit, MI", depart=depart, end=end)
     assert e.value.field == "departAt"
-    assert str(e.value).startswith("The forecast does not reach your arrival. Leave by ")
-    # Leaving at the time it names does fit; an hour later does not.
-    named = datetime.strptime(str(e.value).split("Leave by ")[1].split(" at the latest")[0].rsplit(" ", 1)[0], "%b %d, %H:%M")
-    latest = named.replace(year=depart.year if named.month <= depart.month else depart.year - 1, tzinfo=ZoneInfo("America/New_York"))
-    assert plan("New York, NY", "Los Angeles, CA", depart=latest, end=end).plans
+    msg = str(e.value)
+    assert msg.startswith("Leave by ") and "the weather map needs the 48 hours after you leave." in msg
+    assert "The forecast ends at Jan 2, 17:00 CST" in msg  # the real limit, in the origin's zone
+    latest = leave_by(msg, depart, "America/Chicago")
+    assert latest == end - timedelta(hours=48)
+    assert plan("Chicago, IL", "Detroit, MI", depart=latest, end=end).plans  # leaving then fits
     with pytest.raises(InvalidTrip):
-        plan("New York, NY", "Los Angeles, CA", depart=latest + timedelta(hours=1), end=end)
+        plan("Chicago, IL", "Detroit, MI", depart=latest + timedelta(hours=1), end=end)
+    # The weather map is refused the same way, and with the same words.
+    with pytest.raises(InvalidTrip) as f:
+        build_frames(Trip("Chicago, IL", "Detroit, MI", depart, 35_000, 25), routing(), CachedWeather(Scripted(None, end), DictCache()), now=NOW)
+    assert str(f.value) == msg
+
+
+def test_a_trip_longer_than_the_weather_map_must_still_arrive_inside_the_forecast():
+    from waypoint.planner import _check_forecast_reaches
+
+    end = NOW.replace(hour=0) + timedelta(days=16) - timedelta(hours=1)
+    depart = end - timedelta(hours=60)  # the map fits; a 70-hour drive does not
+    trip, origin = Trip("New York", "Los Angeles", depart, 35_000, 25), Place("New York, NY", (-74.01, 40.71))
+    weather = CachedWeather(Scripted(None, end), DictCache())
+    _check_forecast_reaches(trip, origin, 60, weather, NOW)  # arriving at the last forecast hour is fine
+    with pytest.raises(InvalidTrip) as e:
+        _check_forecast_reaches(trip, origin, 70, weather, NOW)
+    assert str(e.value).startswith("The forecast does not reach your arrival. Leave by ")
+    assert leave_by(str(e.value), depart, "America/New_York") == depart - timedelta(hours=10)
 
 
 def test_open_meteo_reaches_sixteen_days_from_the_start_of_today():
@@ -324,12 +349,6 @@ def test_the_variants_stop_when_the_time_budget_is_spent():
     # The direct call (15 s), one variant (15 s), one more with the 5 s left, then no more.
     assert timeouts == [15.0, 15.0, 5.0]
     assert ors.TIMEOUT_S == 15.0 and ors.ROUTES_BUDGET_S == 25.0
-
-
-def test_the_whole_budget_fits_inside_the_server_and_cdn_limits():
-    # Two place lookups and the directions budget, against gunicorn's 60 s worker timeout
-    # (Cloudflare waits 100 s). The weather adds its own, retries included; see the README.
-    assert 2 * ors.TIMEOUT_S + ors.ROUTES_BUDGET_S <= 60
 
 
 def test_a_partial_set_says_so_fresh_and_from_the_cache():

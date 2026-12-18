@@ -91,7 +91,7 @@ describe('POST /trips: places and trips that cannot be planned', () => {
     for (const text of ['Toronto, ON', 'zzqxv kkj']) {
       const { status, body } = await plan(text, 'Detroit, MI');
       expect(status).toBe(404);
-      expect(body).toEqual({ detail: `Could not find ${text} in the US` });
+      expect(body).toEqual({ detail: `Could not find ${text} in the US.` });
     }
   });
 
