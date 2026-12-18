@@ -180,6 +180,25 @@ def test_an_exact_tie_on_real_routes_keeps_route_order():
     assert p.why == "Identical to Route 02 on all four criteria; listed first."
 
 
+def test_the_reason_names_the_highway_as_the_road_sign_does():
+    calm = plan("Denver, CO", "Salt Lake City, UT")
+    direct = [x.route.name for x in calm.plans].index("Direct")
+    assert calm.plans[direct].route.via == "US-287"
+    p = plan("Denver, CO", "Salt Lake City, UT", wind=storm(calm, {direct: ["no_travel"]}), load=20_000)
+    reason = p.briefs[p.recommendation.winner].reason
+    assert reason == "Avoids the 60 mph winds on the Direct route (US-287)."
+
+
+def test_a_load_rule_calls_sustained_wind_winds():
+    """The forecast is sustained wind, so no reason may claim gusts, with the load rule or without."""
+    calm = plan("Denver, CO", "Salt Lake City, UT")
+    direct = [x.route.name for x in calm.plans].index("Direct")
+    p = plan("Denver, CO", "Salt Lake City, UT", wind=storm(calm, {direct: ["severe"]}), load=35_000)
+    assert p.briefs[p.recommendation.winner].reason == "Avoids the 50 mph winds on the Direct route (US-287)."
+    out = p.briefs[direct].reason
+    assert out.startswith("50 mph winds with 35,000 lb make it No Travel for ")
+
+
 # The load rules: wind 45–54 with over 30,000 lb is No Travel; wind 35–44 with over 40,000 lb is Severe.
 LOADS = [
     (0, "high", "severe"), (1, "high", "severe"), (24_999, "high", "severe"), (25_000, "high", "severe"),

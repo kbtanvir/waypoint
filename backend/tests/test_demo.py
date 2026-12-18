@@ -22,8 +22,8 @@ def test_default_northern_is_out_and_direct_wins_on_high_miles(providers):
     assert (d.high_mi, s.high_mi) == (50, 100)
     assert [b.status for b in p.briefs] == ["not_recommended", "recommended", "alternative"]
     assert [b.state for b in p.briefs] == ["stop", "caution", "caution"]
-    assert p.briefs[DIRECT].reason == "Avoids the 53 mph gusts on the Northern route (lakeshore)."
-    assert p.briefs[NORTHERN].reason == "53 mph gusts with 35,000 lb make it No Travel for 50 mi."
+    assert p.briefs[DIRECT].reason == "Avoids the 53 mph winds on the Northern route (Lakeshore)."
+    assert p.briefs[NORTHERN].reason == "53 mph winds with 35,000 lb make it No Travel for 50 mi."
     assert p.briefs[SOUTHERN].reason == "More high-risk miles than Direct (100 vs 50)."
     assert p.why == "Route 02: 0 severe mi on both; ties broken on high miles (50 mi vs 100 mi on Route 03)."
     assert p.excluded == ["Route 01 excluded: 50 mi No Travel."]

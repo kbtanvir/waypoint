@@ -5,7 +5,7 @@ const NORTHERN = 0, DIRECT = 1, SOUTHERN = 2;
 const plan = async (over = {}) => post('/trips', await demoTrip(over));
 
 describe('POST /trips: the demo script', () => {
-  it('default: Northern is out on a gust cell, Direct wins on high miles', async () => {
+  it('default: Northern is out on a wind cell, Direct wins on high miles', async () => {
     const { status, body } = await plan();
     expect(status).toBe(200);
     expect(body.routes.map((r: any) => r.name)).toEqual(['Northern', 'Direct', 'Southern']);
@@ -21,8 +21,8 @@ describe('POST /trips: the demo script', () => {
     expect(body.routes.map((r: any) => [r.brief.status, r.brief.state])).toEqual([
       ['not_recommended', 'stop'], ['recommended', 'caution'], ['alternative', 'caution'],
     ]);
-    expect(d.brief.reason).toBe('Avoids the 53 mph gusts on the Northern route (lakeshore).');
-    expect(n.brief.reason).toBe('53 mph gusts with 35,000 lb make it No Travel for 50 mi.');
+    expect(d.brief.reason).toBe('Avoids the 53 mph winds on the Northern route (Lakeshore).');
+    expect(n.brief.reason).toBe('53 mph winds with 35,000 lb make it No Travel for 50 mi.');
     expect(d.brief.watch).toMatchObject({ level: 2, hazard: '42 mph winds', fromMile: 150, toMile: 200 });
   });
 
@@ -116,7 +116,7 @@ describe('POST /trips: the demo switch', () => {
     expect(body.meta).toMatchObject({ routing: 'fake', weather: 'fake' });
     expect(body.routes.map((r: any) => r.name)).toEqual(['Northern', 'Direct', 'Southern']);
     expect(body.recommendation).toMatchObject({ winner: DIRECT, decidingCriterion: 'high_mi' });
-    expect(body.routes[DIRECT].brief.reason).toBe('Avoids the 53 mph gusts on the Northern route (lakeshore).');
+    expect(body.routes[DIRECT].brief.reason).toBe('Avoids the 53 mph winds on the Northern route (Lakeshore).');
     const frames = await post('/trips/frames', await demoTrip({ demo: true }));
     expect(frames.status).toBe(200);
     expect(frames.body.meta.weather).toBe('fake');

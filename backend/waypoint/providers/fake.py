@@ -3,7 +3,7 @@
 They need no keys and always tell the same story, so the demo and the end-to-end tests are
 reproducible. Relative to the scenario epoch (tomorrow 08:00 in Chicago):
 
-- departing at the epoch with 35,000 lb, a lakeshore gust cell puts the Northern route at
+- departing at the epoch with 35,000 lb, a lakeshore wind cell puts the Northern route at
   No Travel and the Direct route wins on high miles;
 - at 45,000 lb the squall on Direct becomes Severe and Southern wins;
 - departing about 10 h later the cells have passed and Northern, the fastest, wins;
@@ -138,7 +138,7 @@ def sim_weather(x: float, y: float, t: float) -> tuple[float, float, float]:
     rain = max(0.0, 0.04 * tex)
     snow = 0.0
     early = _during(t, -14, 14, 4)
-    # Lakeshore gust cell over the Northern route, drifting east-north-east.
+    # Lakeshore wind cell over the Northern route, drifting east-north-east.
     wind += 42 * early * _blob(x, y, 491 + 11 * t, 203 - 4.7 * t, 80, 15, -0.40)
     # Squall line over the Direct route.
     wind += 31 * early * _blob(x, y, 556 + 9 * t, 225 - 4.1 * t, 48, 15, -0.42)
@@ -164,7 +164,7 @@ def sim_wind_toward(x: float, y: float, t: float) -> float:
     """Direction the wind blows toward, radians in map units (x east, y south)."""
     a = -0.32 + 0.45 * math.sin(x * 0.0042 + y * 0.0031 + t * 0.07) + 0.25 * math.cos(y * 0.0105 - x * 0.0021 - t * 0.05)
     g = _during(t, -14, 14, 4) * _blob(x, y, 491 + 11 * t, 203 - 4.7 * t, 110, 40, -0.40)
-    a = a * (1 - g) - 0.40 * g  # gusts run along the lakeshore
+    a = a * (1 - g) - 0.40 * g  # the wind runs along the lakeshore
     front = _during(t, 14, 46, 5)
     if front > 0:  # north-westerly behind the cold front
         d = x - (150 + 28 * (t - 14)) - (y - 225) * 0.45

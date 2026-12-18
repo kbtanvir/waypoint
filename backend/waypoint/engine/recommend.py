@@ -113,13 +113,13 @@ def worst_checkpoint(cps: list[Checkpoint]) -> Checkpoint | None:
 
 
 def hazard(cp: Checkpoint, load_lb: float | None) -> str:
-    """The cause of a checkpoint's level in words: '53 mph gusts with 35,000 lb'."""
+    """The cause of a checkpoint's level in words: '53 mph winds with 35,000 lb'."""
     if not cp.risk.causes:
         return "calm weather"
     c = cp.risk.causes[0]
     if c.factor == "load":
         with_load = f" with {fmt_int(load_lb)} lb" if load_lb is not None else ""
-        return f"{c.value:.0f} mph gusts{with_load}"
+        return f"{c.value:.0f} mph winds{with_load}"
     return {
         "wind": f"{c.value:.0f} mph winds",
         "rain": f"{c.value:.2f} in/hr rain",
@@ -193,7 +193,7 @@ def reason_line(plans: list[Plan], rec: Recommendation, i: int, load_lb: float) 
     out = [q for q in plans if q.summary.no_travel_mi > 0]
     if out:
         q = out[0]
-        return f"Avoids the {hazard(worst_checkpoint(q.checkpoints), None)} on the {q.route.name} route ({q.route.via.lower()})."
+        return f"Avoids the {hazard(worst_checkpoint(q.checkpoints), None)} on the {q.route.name} route ({q.route.via})."
     if rec.runner_up < 0:
         return "The only route clear of No Travel weather."
     r = plans[rec.runner_up]
