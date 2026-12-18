@@ -91,11 +91,11 @@ async function expectNumbers(page: Page, r: any) {
 const from = (page: Page) => page.getByRole('textbox', { name: 'From' });
 const to = (page: Page) => page.getByRole('textbox', { name: 'To' });
 
-/** Type a place and leave the field, as a person would. */
+/** Type a place and press Enter: that plans, wherever the focus is. */
 async function place(page: Page, field: 'From' | 'To', text: string) {
   const box = field === 'From' ? from(page) : to(page);
   await box.fill(text);
-  await box.press('Tab');
+  await box.press('Enter');
 }
 
 /** Change both ends at once: empty one first, so no trip is planned halfway. */
@@ -194,10 +194,13 @@ test('two quick edits: the newer wins even when the older reply arrives last', a
   await open(page);
   let calls = 0;
   const released: number[] = [];
+  let newerLanded = () => {};
+  const newer = new Promise<void>((r) => { newerLanded = r; });
   await page.route('**/api/trips', async (route) => {
     const mine = ++calls;
-    if (mine === 1) await new Promise((r) => setTimeout(r, 2500)); // the first reply comes back last
+    if (mine === 1) await newer; // the first reply comes back last, however slow the second is
     try { await forward(route); released.push(mine); } catch { released.push(-mine); /* the app gave up on it */ }
+    if (mine === 2) newerLanded();
   });
   const load = page.getByLabel('Load weight (lb)');
   await load.fill('40000');
@@ -238,21 +241,70 @@ test('half a city, a cleared field, extra spaces and Enter twice', async ({ page
   await expectScreen(page, r);
 });
 
+test('moving from one city to the other plans nothing; leaving the pair plans the trip once', async ({ page }) => {
+  await open(page);
+  const asked: string[] = [];
+  page.on('request', (q) => {
+    if (q.method() === 'POST' && new URL(q.url()).pathname === '/api/trips') asked.push(`${q.postDataJSON().origin} > ${q.postDataJSON().destination}`);
+  });
+  await from(page).fill('Seattle, WA');
+  await from(page).press('Tab');
+  await expect(to(page)).toBeFocused();
+  await page.waitForTimeout(500);
+  expect(asked).toEqual([]); // not Seattle to Detroit, which nobody asked for
+
+  const n = replies.length;
+  await to(page).fill('Spokane, WA');
+  await to(page).press('Tab');
+  const r = await settle(page, n);
+  await expectScreen(page, r);
+  expect(asked).toEqual(['Seattle, WA > Spokane, WA']);
+
+  // Back and forth without a change asks nothing.
+  await to(page).focus();
+  await from(page).focus();
+  await page.getByLabel('Load weight (lb)').focus();
+  await page.waitForTimeout(500);
+  expect(asked).toHaveLength(1);
+});
+
+test('a departure past the forecast names the latest one, and leaving then plans the trip and its weather map', async ({ page }) => {
+  const start = await open(page);
+  const when = page.getByLabel(/^Leaving/);
+  const far = new Date(Date.now() + 15 * 24 * 3600e3).toISOString().slice(0, 16);
+  await when.fill(far);
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText('and the weather map needs the 48 hours after you leave. Still showing your last plan');
+  await expectScreen(page, start);
+
+  const [, month, day, time] = (await alert.textContent())!.match(/^Leave by (\w+) (\d+), (\d\d:\d\d)/)!;
+  const mm = String('JanFebMarAprMayJunJulAugSepOctNovDec'.indexOf(month) / 3 + 1).padStart(2, '0');
+  const n = replies.length;
+  const frames = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/trips/frames');
+  const year = Number(far.slice(0, 4)) - (Number(mm) > Number(far.slice(5, 7)) ? 1 : 0);
+  await when.fill(`${year}-${mm}-${day.padStart(2, '0')}T${time}`);
+  await settle(page, n);
+  await expect(alert).toHaveCount(0);
+  expect((await frames).status()).toBe(200);
+  await expect(page.getByTestId('weather-note')).toHaveCount(0);
+});
+
 test('an error keeps the last plan, says so, and goes with the next good plan', async ({ page }) => {
   const start = await open(page);
   await place(page, 'From', 'Toronto, ON');
   await expect(page.getByRole('alert')).toHaveText(
-    `Could not find Toronto, ON in the US Still showing your last plan, ${start.trip.origin.label} → ${start.trip.destination.label}.`);
+    `Could not find Toronto, ON in the US. Still showing your last plan, ${start.trip.origin.label} → ${start.trip.destination.label}.`);
   await expectScreen(page, start);
 
   await place(page, 'From', 'zzqxv kkj');
-  await expect(page.getByRole('alert')).toContainText('Could not find zzqxv kkj in the US');
+  await expect(page.getByRole('alert')).toContainText('Could not find zzqxv kkj in the US.');
 
   await both(page, 'Honolulu, HI', 'Detroit, MI');
   await expect(page.getByRole('alert')).toContainText('No truck route between these places.');
 
   await both(page, 'Chicago, IL', 'chicago');
-  await expect(page.getByRole('alert')).toContainText('Pick two different places.');
+  await expect(page.getByRole('alert')).toHaveText( // the field's own message, with no "Invalid trip." before it
+    `Pick two different places. Still showing your last plan, ${start.trip.origin.label} → ${start.trip.destination.label}.`);
 
   const n = replies.length;
   await both(page, 'Chicago, IL', 'Detroit, MI');

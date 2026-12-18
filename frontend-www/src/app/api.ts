@@ -16,11 +16,15 @@ export class ApiError extends Error {}
 
 type Result<T> = { status: number; data: unknown } & ({ status: 200; data: T } | { status: number; data: unknown });
 
+/** One message, ending with a full stop, so whatever follows it on screen reads as a new sentence. */
+export const sentence = (s: string) => (/[.!?]$/.test(s.trim()) ? s.trim() : s.trim() + '.');
+
 function unwrap<T>(res: Result<T>): T {
   if (res.status === 200) return res.data as T;
-  const detail = (res.data as { detail?: string; errors?: Record<string, string[]> }) ?? {};
-  const fields = detail.errors ? ' ' + Object.values(detail.errors).flat().join(' ') : '';
-  throw new ApiError((detail.detail ?? `Request failed (${res.status}).`) + fields);
+  const body = (res.data as { detail?: string; errors?: Record<string, string[]> }) ?? {};
+  // A field's own message says what is wrong; the general "Invalid trip." above it adds nothing.
+  const fields = Object.values(body.errors ?? {}).flat().map(sentence);
+  throw new ApiError(fields.length ? fields.join(' ') : sentence(body.detail ?? `Request failed (${res.status})`));
 }
 
 /** Anything in front of the app (a CDN, a proxy) may answer with a page of its own instead of JSON. */

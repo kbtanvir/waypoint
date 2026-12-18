@@ -17,7 +17,7 @@ test('boot: the recommended route and its state are the first thing on screen', 
   await expect(page.getByText('Arrive 13:28 ET')).toBeVisible();
   await expect(page.getByLabel(/^Leaving \(CT/)).toHaveValue(/T08:00$/);
   await expect(page.getByTestId('clock')).toHaveText(/^08:00 CT · \+0 h$/);
-  await expect(page.getByText(/Demo data/)).toBeVisible();
+  await expect(page.getByTestId('demo-note')).toHaveText('The demo storm is a fixed Chicago to Detroit trip.');
   await expect(page.getByTestId('sources')).toHaveText('Simulated weather · Demo routes · ');
   await expect(page.getByTestId('legend-title')).toContainText('Wind (mph)');
   await expect(page.getByRole('button', { name: /Northern · 18 min faster · ⛔/ })).toBeVisible();
@@ -498,7 +498,7 @@ test('on a live server, a calm trip suggests the demo storm, and the storm flips
   await expect(page.getByTestId('sources')).toHaveText('Forecast: Open-Meteo · Routing: openrouteservice · ');
   const hint = page.getByTestId('calm-hint');
   await expect(hint).toHaveText('Calm weather on this trip. Try the demo storm to see how risk changes the pick.');
-  await expect(page.getByText('Demo data: from and to only change the labels.')).toHaveCount(0);
+  await expect(page.getByTestId('demo-note')).toHaveCount(0);
 
   await hint.getByRole('button', { name: 'Try the demo storm' }).click();
   await expect(page.getByTestId('route-name')).toHaveText('Direct');
@@ -506,13 +506,52 @@ test('on a live server, a calm trip suggests the demo storm, and the storm flips
   await expect(page.getByTestId('demo-toggle')).toBeChecked();
   await expect(hint).toHaveCount(0);
   await expect(page.getByTestId('sources')).toHaveText('Simulated weather · Demo routes · ');
-  await expect(page.getByText('Demo data: from and to only change the labels.')).toBeVisible();
+  await expect(page.getByTestId('demo-note')).toHaveText('The demo storm is a fixed Chicago to Detroit trip.');
 
   // And back: the toggle off returns the live, calm pick.
   await page.getByTestId('demo-toggle').click();
   await expect(page.getByTestId('route-name')).toHaveText('Northern');
   await expect(page.getByTestId('calm-hint')).toBeVisible();
   await page.unrouteAll({ behavior: 'ignoreErrors' }); // a heatmap fetch may still be in flight
+});
+
+test('the demo storm shows its own cities, locked, and turning it off brings back the ones typed', async ({ page }) => {
+  await asLiveServer(page);
+  let failing = false;
+  const asked: any[] = [];
+  await page.route('**/api/trips', async (route) => {
+    const body = route.request().postDataJSON();
+    asked.push(body);
+    if (failing) return route.fulfill({ status: 503, json: { detail: "The routing service isn't answering. Try again in a minute." } });
+    return route.fallback();
+  });
+  await page.goto('/');
+  await expect(page.getByTestId('route-name')).toBeVisible();
+  const from = page.getByRole('textbox', { name: 'From' }), to = page.getByRole('textbox', { name: 'To' });
+  await from.fill('Seattle, WA');
+  await to.fill('Spokane, WA');
+  await to.press('Enter');
+  await expect.poll(() => asked.at(-1).origin).toBe('Seattle, WA');
+
+  await page.getByTestId('demo-toggle').click();
+  await expect(page.locator('.tripsum b')).toHaveText('Chicago, IL → Detroit, MI');
+  await expect(from).toHaveValue('Chicago, IL');
+  await expect(to).toHaveValue('Detroit, MI');
+  await expect(from).not.toBeEditable();
+  await expect(to).not.toBeEditable();
+  await expect(page.getByTestId('demo-note')).toHaveText('The demo storm is a fixed Chicago to Detroit trip.');
+  await expect(page.locator('.city', { hasText: /Seattle|Spokane/ })).toHaveCount(0); // nor on the map
+
+  // Off again, even if the live plan then fails: the cities are back and can be changed.
+  failing = true;
+  await page.getByTestId('demo-toggle').click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(from).toHaveValue('Seattle, WA');
+  await expect(to).toHaveValue('Spokane, WA');
+  await expect(from).toBeEditable();
+  await expect(page.getByTestId('demo-note')).toHaveCount(0);
+  expect(asked.at(-1)).toMatchObject({ origin: 'Seattle, WA', destination: 'Spokane, WA', demo: false });
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
 test('the ?demo deep link opens straight into the demo storm on a live server', async ({ page }) => {

@@ -67,7 +67,8 @@ required, and a missing one stops startup with its name. Nothing falls back to a
 3. **Weather at the ETA.** Each checkpoint uses the hourly forecast nearest its ETA. The
    inspector says which hour that was ("forecast valid 10:00 (+2 h)").
 4. **Risk.** `classify()` rates wind, rain, snow and the load rules. Each checkpoint's
-   level holds until the next checkpoint.
+   level holds until the next checkpoint, so the final stretch uses the weather at its start;
+   the destination itself is not sampled.
 5. **Recommendation.** It excludes any route with a No Travel mile. It ranks the rest by the
    preference order below and says in one line why the winner won.
 6. **Local times.** Every clock time is in the zone of the place it describes, and names
@@ -110,7 +111,8 @@ what set it, for example "Severe, set by load rule: Wind 35–44 mph with load o
 2. Among the rest:
    1. Fewest Severe miles.
    2. Fewest High miles.
-   3. Lowest average risk, mile-weighted over levels 0–4 and rounded to 2 decimals.
+   3. Lowest average risk, mile-weighted over levels 0–4 and rounded to 2 decimals. The rounded values
+      are compared, so 0.841 and 0.844 tie and the time decides.
    4. Shortest travel time.
    An exact tie keeps route order.
 3. If every route has a No Travel mile, the app says **No safe route right now**. It suggests
@@ -226,10 +228,10 @@ playwright/     browser tests against the running app
 
 | Command | What | Needs |
 |---|---|---|
-| `pnpm test` | pytest (257): rules, the recommendation (also against a pick by hand on 5,000 random trips full of ties), geometry, time zones, the demo scenario, the live router's route building, every error body and malformed reply it can get, a busy service part way through a trip, live trips for five city pairs through the API (east–west, north–south, short, two routes, across a time zone), recorded trips for eight real city pairs (every invariant at three spacings, four time zones coast to coast, a real exact tie, made-up weather that makes each rule decide once, the load boundaries, places refused, the forecast horizon, the time budget, and any failure part way) with no second routing call when only load, time or spacing change, the crash log, the weather service's retries and shared cache, and the demo switch on a live-configured server (which must never reach the live services), against stand-in services. Then a TypeScript typecheck and vitest (68): the same rule vectors, field sampling, ramps, zoned clock times, the compare panel's time axis, the wording for Moderate-only routes, the pill on each route and when a card shows its reason | nothing running |
+| `pnpm test` | pytest (272): rules, the recommendation (also against a pick by hand on 5,000 random trips full of ties), geometry, time zones, the demo scenario, the live router's route building, every error body and malformed reply it can get, a busy service part way through a trip, live trips for five city pairs through the API (east–west, north–south, short, two routes, across a time zone), recorded trips for eight real city pairs (every invariant at three spacings, four time zones coast to coast, a real exact tie, made-up weather that makes each rule decide once, the load boundaries, places refused, the latest departure, the time budget for routing and weather together, and any failure part way) with no second routing call when only load, time or spacing change, the crash log, the weather service's retries and shared cache, and the demo switch on a live-configured server (which must never reach the live services), against stand-in services. Then a TypeScript typecheck and vitest (68): the same rule vectors, field sampling, ramps, zoned clock times, the compare panel's time axis, the wording for Moderate-only routes, the pill on each route and when a card shows its reason | nothing running |
 | `pnpm test:api` | vitest (39): the HTTP API (shapes, validation, the demo story, the demo switch, time zones, frames), and on recorded replies: eight real trips (checkpoint miles adding up, ETAs only forward, the right time zones, the winner against a pick by hand), Hawaii, Toronto, gibberish and one place twice | `pnpm dev` |
 | `pnpm test:live` | pytest against the real services, opt-in and never in CI: Chicago → Detroit and Dallas → Denver each give three routes (or an honest two), 25-mile checkpoints, Open-Meteo weather, a recommendation and 49 heatmap frames. It prints the routing calls spent (7 or 8 a trip) and the quota left | `ORS_API_KEY` in `backend/.env` |
-| `pnpm test:e2e` | Playwright (51) on desktop and a Pixel 7 viewport, with the browser set to Tokyo time: the boot recommendation with local arrival time, live vs demo notes, a load flip, no safe route and what to do instead, deep links, the route cards (click, arrow keys, the map following), Details opening the numbers and Esc returning to it, no separate Recommended button, the phone bottom sheet at 390 px, its one-line peek and the inspector taking its place, map labels, tags and the truck never overlapping (three views, both viewports), the note for a trip with only two routes, the routes staying up while a failed weather map quietly retries, the inspector docked in the drawer at two desktop sizes, the numbers panel at two drawer widths and on a phone, a browser with no WebGL, the error page, a busy routing service keeping the last plan, and on recorded trips: changing origin, destination, both and swapping, three routes to two with the numbers open, load, spacing and departure one at a time, an older reply arriving last, half a city, a cleared field, extra spaces and Enter twice, errors keeping a marked plan, a non-JSON gateway page, and a partial set of routes; the demo storm switch and its deep link, Moderate weather never shown as "no bad weather", a calm tie never called "safest", a Moderate trip never called calm, 48 slider hours with zero requests, and a performance check | `pnpm dev` |
+| `pnpm test:e2e` | Playwright (60) on desktop and a Pixel 7 viewport, with the browser set to Tokyo time: the boot recommendation with local arrival time, live vs demo notes, a load flip, no safe route and what to do instead, deep links, the route cards (click, arrow keys, the map following), Details opening the numbers and Esc returning to it, no separate Recommended button, the phone bottom sheet at 390 px, its one-line peek and the inspector taking its place, map labels, tags and the truck never overlapping (three views, both viewports), the note for a trip with only two routes, the routes staying up while a failed weather map quietly retries, the inspector docked in the drawer at two desktop sizes, the numbers panel at two drawer widths and on a phone, a browser with no WebGL, the error page, a busy routing service keeping the last plan, and on recorded trips: changing origin, destination, both and swapping, three routes to two with the numbers open, load, spacing and departure one at a time, an older reply arriving last, moving between the two city fields without planning, half a city, a cleared field, extra spaces and Enter twice, the latest departure, errors keeping a marked plan, a non-JSON gateway page, and a partial set of routes, the cards and the error message fitting beside both panels with a desktop browser's scrollbars; the demo storm switch, its locked cities and its deep link, Moderate weather never shown as "no bad weather", a calm tie never called "safest", a Moderate trip never called calm, 48 slider hours with zero requests, and a performance check | `pnpm dev` |
 
 ### Recorded trips
 
@@ -282,27 +284,34 @@ The performance test fails if a warm slider move takes 2 ms or more (median).
   side variants are built (a 429, a 500, a timeout), or the trip's 25 s budget for directions
   calls running out, returns the routes already found: the panel says the service got busy
   and not every route was checked, and they are cached for a minute only. Changing load,
-  time or spacing never asks the service again: places and routes are cached by trip. Each
-  call waits 15 s at most, so two place lookups and the directions budget fit in gunicorn's
-  60 s (Cloudflare waits 100 s). Weather calls have their own timeout and retries, which
-  this budget does not cover.
+  time or spacing never asks the service again: places and routes are cached by trip.
+- **One request, one time budget.** Place lookups, directions and weather, retries and waits
+  included, share 45 s. A call gets what is left of it, up to its own limit (15 s for routing,
+  30 s for weather), plus at most 5 s to connect. When it runs out the reply is a plain 503,
+  inside gunicorn's 60 s (Cloudflare waits 100 s). The limits are on silence: a service that
+  trickled its reply a few bytes at a time could still hold a request longer.
 - **Errors reach the driver.** Cloudflare, in front of the app, replaces a 502 or 504 reply
   with its own plain-text page, so the API never uses them: a trip with no truck route (Hawaii
   to Detroit, past the service's 6,000 km limit) is a 422, "No truck route between these
   places.", and a busy or failing service is a 503. A reply the app cannot read still gets
-  words in the browser. Any reply the routing service sends that the app cannot read is a
+  words in the browser. A service that fails is "The routing service isn't answering. Try
+  again in a minute.", or the weather service; the technical reason goes to the log. Any reply the routing service sends that the app cannot read is a
   503, never a 500. Crashes are logged with their traceback; the key is not.
 - **Places are checked, not guessed.** The geocoder gets five candidates. A shop or a radio
   mast matched on a stray word is not a place to drive to; a state named must match ("Toronto,
   ON" is not found, rather than planned from Toronto, Ohio); and the city named wins over the
   service's first guess ("Honolulu, HI" ranks Kaneohe first). One place twice, however it is
-  spelled, is "Pick two different places."
-- **The forecast must reach the arrival.** Open-Meteo forecasts 16 days from the start of
-  today (UTC). A long trip leaving near the 14-day limit can arrive past it, and is then
-  refused with the latest time to leave.
+  spelled, is "Pick two different places." Moving from one city field to the other plans
+  nothing; Enter, or leaving the pair, does.
+- **The forecast must cover the trip and its map.** Open-Meteo forecasts 16 days from the start
+  of today (UTC), and the weather map runs 48 hours from the departure, so the latest departure
+  is 48 hours before the forecast ends: just under 14 days out. A later one is refused, before
+  any directions call, with that time in the origin's zone. A drive longer than 48 hours must
+  also arrive inside the forecast. The simulated weather keeps the same limit.
 - **The live heatmap grid is coarser** (20 × 12 cells) to stay within Open-Meteo's free
   request budget. The demo grid is 48 × 30.
-- **The demo scenario is fixed**: origin and destination only change the labels. Its routes
+- **The demo scenario is fixed**: always Chicago to Detroit. While it is on, From and To are
+  locked; turning it off brings back the cities typed before. Its routes
   are smooth curves, not real roads.
 - **No geocoding UI.** From and To are free text, sent to the routing provider's geocoder.
 - **Live variants are built, not chosen.** A via-point can pull a route onto roads a

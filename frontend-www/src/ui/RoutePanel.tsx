@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type FocusEvent } from 'react';
 import type { Route, TripInputRequest, TripResponse } from '../api/generated/waypoint';
 import { clock, clockSpan, clockZ, duration, fmtDepart, fmtInt, fromZonedInput, routeNo, toZonedInput, zoneAbbr } from '../core/format';
 import { ADVICE, arrivalMs, badStretches, lowerFirst, outlook, pill, PILLS, plainHazard, stretchText, tiesOnRisk, zoneAtMile } from '../core/words';
@@ -71,7 +71,7 @@ export function RoutePanel({ plan, input, selected, demoAvailable, detailsOpen, 
           <b>{plan.trip.origin.label} → {plan.trip.destination.label}</b>
           <span>{fmtDepart(departMs, oz)} · {fmtInt(input.loadLb)} lb · Change</span>
         </button>
-        <TripEditor input={input} zone={oz} fake={plan.meta.routing === 'fake'} demoAvailable={demoAvailable} open={editorOpen} onEdit={onEdit} onDone={() => setEditorOpen(false)} />
+        <TripEditor input={input} zone={oz} fake={demoAvailable ? !!input.demo : plan.meta.routing === 'fake'} demoAvailable={demoAvailable} open={editorOpen} onEdit={onEdit} onDone={() => setEditorOpen(false)} />
 
         {plan.meta.partialRoutes ? (
           <p className="fewer" data-testid="partial-routes">
@@ -170,6 +170,8 @@ function Drive({ plan, route }: { plan: TripResponse; route: Route }) {
 }
 
 /** Edits apply as you type: load and departure after a short pause, places when you leave the field. */
+const DEMO_FROM = 'Chicago, IL', DEMO_TO = 'Detroit, MI';
+
 function TripEditor({ input, zone, fake, demoAvailable, open, onEdit, onDone }: {
   input: TripInputRequest; zone: string; fake: boolean; demoAvailable: boolean; open: boolean; onEdit(p: Partial<TripInputRequest>): void; onDone(): void;
 }) {
@@ -188,16 +190,26 @@ function TripEditor({ input, zone, fake, demoAvailable, open, onEdit, onDone }: 
     timer.current = window.setTimeout(() => { const p = patch(); if (p) onEdit(p); }, 250);
   };
   const commitPlaces = () => {
+    if (fake) return;
     const o = origin.trim(), d = dest.trim();
     if (o && d && (o !== input.origin || d !== input.destination)) onEdit({ origin: o, destination: d });
   };
+  // Focus moving from one city to the other is still one edit: plan when it leaves the pair.
+  const leavePlaces = (e: FocusEvent) => {
+    if (!(e.relatedTarget instanceof Node && places.current?.contains(e.relatedTarget))) commitPlaces();
+  };
+  const places = useRef<HTMLDivElement>(null);
+  // The demo storm is one scripted trip: its own places, not the ones typed (which come back when it is off).
+  const shown = fake ? [DEMO_FROM, DEMO_TO] : [origin, dest];
 
   return (
     <div className={`editor${open ? ' open' : ''}`} id="editor" role="group" aria-label="Your trip">
       <div className="micro">Your trip</div>
       <div className="fields">
-        <label>From<input value={origin} autoComplete="off" onChange={(e) => setOrigin(e.target.value)} onBlur={commitPlaces} onKeyDown={(e) => e.key === 'Enter' && commitPlaces()} /></label>
-        <label>To<input value={dest} autoComplete="off" onChange={(e) => setDest(e.target.value)} onBlur={commitPlaces} onKeyDown={(e) => e.key === 'Enter' && commitPlaces()} /></label>
+        <div className="places" ref={places}>
+          <label>From<input value={shown[0]} readOnly={fake} autoComplete="off" onChange={(e) => setOrigin(e.target.value)} onBlur={leavePlaces} onKeyDown={(e) => e.key === 'Enter' && commitPlaces()} /></label>
+          <label>To<input value={shown[1]} readOnly={fake} autoComplete="off" onChange={(e) => setDest(e.target.value)} onBlur={leavePlaces} onKeyDown={(e) => e.key === 'Enter' && commitPlaces()} /></label>
+        </div>
         <label>Leaving ({zoneAbbr(Date.parse(input.departAt), zone)}, at the start)<input type="datetime-local" step={60} value={when} onChange={(e) => {
           setWhen(e.target.value);
           const ms = fromZonedInput(e.target.value, zone);
@@ -215,7 +227,7 @@ function TripEditor({ input, zone, fake, demoAvailable, open, onEdit, onDone }: 
           <span>Demo storm <small>scripted routes and weather</small></span>
         </label>
       )}
-      {fake && <small>Demo data: from and to only change the labels.</small>}
+      {fake && <small data-testid="demo-note">The demo storm is a fixed Chicago to Detroit trip.</small>}
       <button className="primary done" onClick={() => { commitPlaces(); onDone(); }}>Done</button>
     </div>
   );
